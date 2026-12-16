@@ -1,0 +1,386 @@
+using System;
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace VRL.Stylized
+{
+    public sealed class StylizedModelWindow : EditorWindow
+    {
+        const string Folder = "Assets/VRLStylized/Generated";
+        string message = "Select a model in the Hierarchy, then apply Toon materials.";
+        Material inspected;
+        [SerializeField] GameObject targetModel;
+        [SerializeField] StylizedPreset preset;
+        [MenuItem("Tools/VRL/Stylized Model")]
+        static void Open() => GetWindow<StylizedModelWindow>("VRL Stylized Model");
+        void OnSelectionChange() { Repaint(); }
+        Vector2 scroll;
+        void OnGUI()
+        {
+            scroll = EditorGUILayout.BeginScrollView(scroll);
+            DrawTarget();
+            EditorGUILayout.HelpBox("Select an imported model in the Hierarchy. Base texture, tint, UV tiling and alpha clipping are preserved. Normal maps, metallic maps and transparent materials are not converted in this version.", MessageType.Info);
+            if (GUILayout.Button("Enable outlines in active URP renderers"))
+                message = OutlineSetup.Install();
+            if (GUILayout.Button("Enable animation-driven outlines on selected models")) EnableDynamicOutlines();
+            if (GUILayout.Button("Create Toon demo (sphere + light)")) CreateDemo();
+            using (new EditorGUI.DisabledScope(Renderers().Count == 0))
+            {
+                if (GUILayout.Button("Apply Toon to selected models")) Apply();
+                EditorGUILayout.LabelField("Compare model (keep settings)", EditorStyles.boldLabel);
+                EditorGUILayout.BeginHorizontal();
+                if (GUILayout.Button("Original")) Compare(true);
+                if (GUILayout.Button("Toon")) SwitchStyle(0);
+                if (GUILayout.Button("Cool / Warm")) SwitchStyle(1);
+                EditorGUILayout.EndHorizontal();
+                if (GUILayout.Button("Restore originals and end comparison")) Restore();
+            }
+            EditorGUILayout.HelpBox(message, MessageType.None);
+            DrawMaterials();
+            EditorGUILayout.EndScrollView();
+        }
+        void DrawMaterials()
+        {
+            var materials = SelectedToonMaterials();
+            if (materials.Count == 0)
+            {
+                inspected = null;
+                EditorGUILayout.HelpBox("Select a scene model and apply Toon, or select a Toon material asset to edit its settings here.", MessageType.Info);
+                return;
+            }
+            int index = Mathf.Max(0, materials.IndexOf(inspected));
+            string[] names = materials.ConvertAll(m => m.name).ToArray();
+            index = EditorGUILayout.Popup("Material to edit", index, names);
+            inspected = materials[index];
+            EditorGUILayout.ObjectField("Current material", inspected, typeof(Material), false);
+            EditorGUILayout.HelpBox("Changes affect all objects sharing this material. Use Ctrl+Z to undo.", MessageType.None);
+            if (GUILayout.Button("Apply Graphic Toon look to selected materials"))
+            {
+                Undo.RecordObjects(materials.ToArray(), "Apply Graphic Toon look");
+                foreach (var m in materials)
+                {
+                    m.SetFloat("_OutlineWidth",1.25f);
+                    m.SetFloat("_Style",0); m.SetFloat("_CelStrength",1);
+                    m.SetFloat("_TextureSimplify",0.55f); m.SetFloat("_ColorSteps",6);
+                    m.SetFloat("_Saturation",1.15f); m.SetFloat("_Softness",0.015f);
+                    m.SetFloat("_Threshold",0.35f); m.SetFloat("_AmbientStrength",0.15f);
+                    m.SetFloat("_SpecularStrength",0.12f); m.SetFloat("_RimStrength",0.2f);
+                    m.SetColor("_ShadowTint",new Color(0.38f,0.3f,0.52f,1));
+                    EditorUtility.SetDirty(m);
+                }
+                Compare(false); SceneView.RepaintAll();
+            }
+            EditorGUI.BeginChangeCheck();
+            var texture = (Texture)EditorGUILayout.ObjectField("Base texture", inspected.GetTexture("_BaseMap"), typeof(Texture), false);
+            var tint = EditorGUILayout.ColorField("Base color", inspected.GetColor("_BaseColor"));
+            int style = EditorGUILayout.Popup("Material style", Mathf.RoundToInt(inspected.GetFloat("_Style")), new[] { "Toon", "Cool / Warm" });
+            var cool = inspected.GetColor("_CoolColor"); var warm = inspected.GetColor("_WarmColor");
+            if (style == 1)
+            {
+                cool = EditorGUILayout.ColorField("Cool color (shadows)", cool);
+                warm = EditorGUILayout.ColorField("Warm color (light)", warm);
+            }
+            var shadow = EditorGUILayout.ColorField("Shadow tint", inspected.GetColor("_ShadowTint"));
+            float threshold = EditorGUILayout.Slider("Light threshold", inspected.GetFloat("_Threshold"), -1, 1);
+            float softness = EditorGUILayout.Slider("Band softness", inspected.GetFloat("_Softness"), 0.005f, 0.5f);
+            float ambient = EditorGUILayout.Slider("Environment fill", inspected.GetFloat("_AmbientStrength"), 0, 2);
+            float specular = EditorGUILayout.Slider("Highlight strength", inspected.GetFloat("_SpecularStrength"), 0, 2);
+            float power = EditorGUILayout.Slider("Highlight tightness", inspected.GetFloat("_SpecularPower"), 4, 128);
+            float cel = EditorGUILayout.Slider("Cel shading strength", inspected.GetFloat("_CelStrength"),0,1);
+            float simplify = EditorGUILayout.Slider("Texture simplification", inspected.GetFloat("_TextureSimplify"),0,1);
+            float steps = EditorGUILayout.IntSlider("Color steps", Mathf.RoundToInt(inspected.GetFloat("_ColorSteps")),2,16);
+            float saturation = EditorGUILayout.Slider("Color saturation", inspected.GetFloat("_Saturation"),0,2);
+            float rim = EditorGUILayout.Slider("Rim strength", inspected.GetFloat("_RimStrength"),0,1);
+            var rimColor = EditorGUILayout.ColorField("Rim color", inspected.GetColor("_RimColor"));
+            float rimPower = EditorGUILayout.Slider("Rim tightness", inspected.GetFloat("_RimPower"),1,8);
+            float outline = EditorGUILayout.Slider("Outline width (pixels)", inspected.GetFloat("_OutlineWidth"),0,5);
+            var outlineColor = EditorGUILayout.ColorField("Outline color", inspected.GetColor("_OutlineColor"));
+            float influence = EditorGUILayout.Slider("Deformation influence",inspected.GetFloat("_DeformationInfluence"),0,1);
+            float minimumWidth = EditorGUILayout.Slider("Minimum dynamic width",inspected.GetFloat("_OutlineMinWidth"),0,5);
+            float maximumWidth = EditorGUILayout.Slider("Maximum dynamic width",inspected.GetFloat("_OutlineMaxWidth"),minimumWidth,5);
+            bool alpha = EditorGUILayout.Toggle("Alpha clipping", inspected.GetFloat("_AlphaClip") > 0.5f);
+            float cutoff = inspected.GetFloat("_Cutoff");
+            if (alpha) cutoff = EditorGUILayout.Slider("Alpha cutoff", cutoff, 0, 1);
+            var cull = (CullMode)EditorGUILayout.EnumPopup("Culling", (CullMode)(int)inspected.GetFloat("_Cull"));
+            if (EditorGUI.EndChangeCheck())
+            {
+                Undo.RecordObject(inspected, "Edit Toon material");
+                inspected.SetFloat("_DeformationInfluence",influence);
+                inspected.SetFloat("_OutlineMinWidth",minimumWidth); inspected.SetFloat("_OutlineMaxWidth",maximumWidth);
+                inspected.SetFloat("_OutlineWidth",outline); inspected.SetColor("_OutlineColor",outlineColor);
+                inspected.SetFloat("_CelStrength",cel); inspected.SetFloat("_TextureSimplify",simplify);
+                inspected.SetFloat("_ColorSteps",steps); inspected.SetFloat("_Saturation",saturation);
+                inspected.SetFloat("_RimStrength",rim); inspected.SetColor("_RimColor",rimColor); inspected.SetFloat("_RimPower",rimPower);
+                inspected.SetFloat("_Style", style);
+                inspected.SetColor("_CoolColor", cool); inspected.SetColor("_WarmColor", warm);
+                inspected.SetTexture("_BaseMap", texture);
+                inspected.SetColor("_BaseColor", tint); inspected.SetColor("_ShadowTint", shadow);
+                inspected.SetFloat("_Threshold", threshold); inspected.SetFloat("_Softness", softness);
+                inspected.SetFloat("_AmbientStrength", ambient); inspected.SetFloat("_SpecularStrength", specular);
+                inspected.SetFloat("_SpecularPower", power); inspected.SetFloat("_AlphaClip", alpha ? 1 : 0);
+                inspected.SetFloat("_Cutoff", cutoff); inspected.SetFloat("_Cull", (float)cull);
+                if (alpha) inspected.EnableKeyword("_ALPHATEST_ON"); else inspected.DisableKeyword("_ALPHATEST_ON");
+                inspected.renderQueue = (int)(alpha ? RenderQueue.AlphaTest : RenderQueue.Geometry);
+                inspected.SetOverrideTag("RenderType", alpha ? "TransparentCutout" : "Opaque");
+                EditorUtility.SetDirty(inspected); SceneView.RepaintAll();
+            }
+            EditorGUILayout.HelpBox("Lighting: select Demo directional light in the Hierarchy and press E to rotate. Move point and spot lights; rotate directional lights.", MessageType.Info);
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Style presets (preserve textures and alpha)", EditorStyles.boldLabel);
+            preset = (StylizedPreset)EditorGUILayout.ObjectField("Preset", preset, typeof(StylizedPreset), false);
+            if (GUILayout.Button("Save current material as new preset"))
+            {
+                string path = EditorUtility.SaveFilePanelInProject("Save style preset", "StylePreset", "asset", "Choose a save location");
+                if (!string.IsNullOrEmpty(path))
+                {
+                    if (AssetDatabase.LoadMainAssetAtPath(path) != null) message = "Choose a new filename. Existing presets will not be overwritten.";
+                    else
+                    {
+                        preset = CreateInstance<StylizedPreset>(); preset.Capture(inspected);
+                        AssetDatabase.CreateAsset(preset,path); AssetDatabase.SaveAssets();
+                        message = "Style preset saved. You can reuse it on other models.";
+                    }
+                }
+            }
+            using (new EditorGUI.DisabledScope(preset == null || preset.version != 1))
+            {
+                if (GUILayout.Button("Apply preset to current material")) ApplyPreset(new List<Material> { inspected });
+                if (GUILayout.Button("Apply preset to all selected stylized materials")) ApplyPreset(materials);
+            }
+            if (GUILayout.Button("Locate material in Project")) EditorGUIUtility.PingObject(inspected);
+        }
+        List<Renderer> Renderers()
+        {
+            var result = new List<Renderer>();
+            var seen = new HashSet<Renderer>();
+            foreach (var go in targetModel != null ? new[] { targetModel } : Selection.gameObjects)
+                if (!EditorUtility.IsPersistent(go) && go.scene.IsValid())
+                    foreach (var renderer in go.GetComponentsInChildren<Renderer>(true))
+                        if ((renderer is MeshRenderer || renderer is SkinnedMeshRenderer) && seen.Add(renderer)) result.Add(renderer);
+            return result;
+        }
+        public List<Material> SelectedToonMaterials()
+        {
+            var result = new List<Material>();
+            foreach (var obj in targetModel == null ? Selection.objects : new UnityEngine.Object[0])
+                if (obj is Material m && IsToon(m) && !result.Contains(m)) result.Add(m);
+            foreach (var renderer in Renderers())
+                foreach (var material in renderer.sharedMaterials)
+                    if (IsToon(material) && !result.Contains(material)) result.Add(material);
+            foreach (var renderer in Renderers())
+            {
+                var backup = renderer.GetComponent<StylizedMaterialBackup>();
+                var entry = backup != null ? backup.entries.Find(e => e.renderer == renderer) : null;
+                if (entry != null && entry.applied != null)
+                    foreach (var m in entry.applied)
+                        if (IsToon(m) && !result.Contains(m)) result.Add(m);
+            }
+            return result;
+        }
+        void ApplyPreset(List<Material> materials)
+        {
+            Undo.RecordObjects(materials.ToArray(), "Apply style preset");
+            foreach (var material in materials) { preset.ApplyTo(material); EditorUtility.SetDirty(material); }
+            AssetDatabase.SaveAssets(); SceneView.RepaintAll();
+            message = "Preset applied. Model textures, base colors and alpha settings are preserved.";
+        }
+        void EnableDynamicOutlines()
+        {
+            int count = 0;
+            foreach (var renderer in Renderers())
+            {
+                if (!(renderer is SkinnedMeshRenderer skin)) continue;
+                if (skin.sharedMesh == null || !skin.sharedMesh.isReadable) continue;
+                var component = skin.GetComponent<DeformationOutline>();
+                if (component == null) component = Undo.AddComponent<DeformationOutline>(skin.gameObject);
+                Undo.RecordObject(component,"Enable deformation outlines"); component.enabled = true; Mark(component); ++count;
+            }
+            var materials = SelectedToonMaterials();
+            Undo.RecordObjects(materials.ToArray(),"Enable dynamic outline widths");
+            foreach (var material in materials)
+            {
+                material.SetFloat("_DeformationInfluence",1);
+                if (material.GetFloat("_OutlineWidth") <= 0) material.SetFloat("_OutlineWidth",2);
+                EditorUtility.SetDirty(material);
+            }
+            string setup = OutlineSetup.Install();
+            message = $"Enabled deformation sampling on {count} readable skinned renderers. Play an animation to test. CPU BakeMesh prototype. " + setup;
+        }
+        void SwitchStyle(int style)
+        {
+            Apply();
+            var materials = SelectedToonMaterials();
+            Undo.RecordObjects(materials.ToArray(), "Switch style");
+            foreach (var material in materials) { material.SetFloat("_Style",style); EditorUtility.SetDirty(material); }
+            Compare(false);
+        }
+        void Compare(bool original)
+        {
+            Undo.IncrementCurrentGroup(); int group = Undo.GetCurrentGroup(); Undo.SetCurrentGroupName("Switch material comparison");
+            int count = 0;
+            foreach (var renderer in Renderers())
+            {
+                var backup = renderer.GetComponent<StylizedMaterialBackup>();
+                var entry = backup != null ? backup.entries.Find(e => e.renderer == renderer) : null;
+                if (entry == null) continue;
+                Undo.RecordObject(renderer,"Switch material comparison");
+                renderer.sharedMaterials = original ? entry.originals : entry.applied; Mark(renderer); ++count;
+            }
+            Undo.CollapseUndoOperations(group); SceneView.RepaintAll();
+            message = $"Switched {count} renderers to {(original ? "original" : "stylized")} materials. Edited settings are preserved.";
+        }
+        static bool IsToon(Material m) => m != null && m.shader != null && m.shader.name == "VRL/Stylized Toon";
+        static void Mark(Component component)
+        {
+            EditorUtility.SetDirty(component);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(component);
+            EditorSceneManager.MarkSceneDirty(component.gameObject.scene);
+        }
+        void Apply()
+        {
+            Shader shader = Shader.Find("VRL/Stylized Toon");
+            if (shader == null) { message = "Toon shader not found. Check the Console for import errors."; return; }
+            if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets/VRLStylized", "Generated");
+            int changed = 0, skipped = 0;
+            var converted = new Dictionary<Material, Material>();
+            Undo.IncrementCurrentGroup(); int group = Undo.GetCurrentGroup(); Undo.SetCurrentGroupName("Apply VRL Toon");
+            foreach (var renderer in Renderers())
+            {
+                var backup = renderer.GetComponent<StylizedMaterialBackup>();
+                if (backup != null && backup.entries.Exists(e => e.renderer == renderer)) continue;
+                var originals = renderer.sharedMaterials;
+                var applied = (Material[])originals.Clone();
+                bool any = false;
+                for (int i = 0; i < originals.Length; ++i)
+                {
+                    var source = originals[i];
+                    if (source == null || source.shader == shader) continue;
+                    if (source.renderQueue >= 3000 || (source.HasProperty("_Surface") && source.GetFloat("_Surface") > 0)) { ++skipped; continue; }
+                    if (!converted.TryGetValue(source, out var material))
+                    {
+                        material = Convert(source, shader);
+                        var path = AssetDatabase.GenerateUniqueAssetPath(Folder + "/Toon.mat");
+                        AssetDatabase.CreateAsset(material, path);
+                        converted.Add(source, material);
+                    }
+                    applied[i] = material; any = true;
+                }
+                if (!any) continue;
+                if (backup == null) backup = Undo.AddComponent<StylizedMaterialBackup>(renderer.gameObject);
+                Undo.RecordObject(backup, "Record original materials");
+                backup.entries.Add(new StylizedMaterialBackup.Entry { renderer = renderer, originals = originals, applied = applied });
+                Undo.RecordObject(renderer, "Assign Toon materials"); renderer.sharedMaterials = applied;
+                Mark(backup); Mark(renderer); ++changed;
+            }
+            Undo.CollapseUndoOperations(group);
+            AssetDatabase.SaveAssets();
+            message = $"Converted {changed} renderers; skipped {skipped} transparent slots. Generated materials are saved assets. Restore or Undo restores assignments; assets remain reusable.";
+        }
+        public static Material Convert(Material source, Shader shader)
+        {
+            var material = new Material(shader) { name = source.name + " Toon" };
+            string map = source.HasProperty("baseColorTexture") ? "baseColorTexture" : source.HasProperty("_BaseMap") ? "_BaseMap" : source.HasProperty("_MainTex") ? "_MainTex" : null;
+            if (map != null)
+            {
+                material.SetTexture("_BaseMap", source.GetTexture(map));
+                material.SetTextureScale("_BaseMap", source.GetTextureScale(map));
+                material.SetTextureOffset("_BaseMap", source.GetTextureOffset(map));
+            }
+            if (source.HasProperty("baseColorFactor")) material.SetColor("_BaseColor", source.GetColor("baseColorFactor"));
+            else if (source.HasProperty("_BaseColor")) material.SetColor("_BaseColor", source.GetColor("_BaseColor"));
+            else if (source.HasProperty("_Color")) material.SetColor("_BaseColor", source.GetColor("_Color"));
+            if (source.HasProperty("_Cull")) material.SetFloat("_Cull", source.GetFloat("_Cull"));
+            else if (source.HasProperty("_CullMode")) material.SetFloat("_Cull", source.GetFloat("_CullMode"));
+            else if (source.doubleSidedGI) material.SetFloat("_Cull", 0);
+            bool cutout = source.IsKeywordEnabled("_ALPHATEST_ON") || (source.HasProperty("_AlphaClip") && source.GetFloat("_AlphaClip") > 0.5f);
+            if (cutout)
+            {
+                material.SetFloat("_AlphaClip", 1); material.EnableKeyword("_ALPHATEST_ON");
+                if (source.HasProperty("_Cutoff")) material.SetFloat("_Cutoff", source.GetFloat("_Cutoff"));
+                else if (source.HasProperty("alphaCutoff")) material.SetFloat("_Cutoff", source.GetFloat("alphaCutoff"));
+                material.renderQueue = (int)RenderQueue.AlphaTest;
+                material.SetOverrideTag("RenderType", "TransparentCutout");
+            }
+            return material;
+        }
+        void Restore()
+        {
+            int restored = 0;
+            Undo.IncrementCurrentGroup(); int group = Undo.GetCurrentGroup(); Undo.SetCurrentGroupName("Restore VRL materials");
+            foreach (var renderer in Renderers())
+            {
+                var backup = renderer.GetComponent<StylizedMaterialBackup>();
+                if (backup == null) continue;
+                var entry = backup.entries.Find(e => e.renderer == renderer);
+                if (entry == null) continue;
+                Undo.RecordObject(renderer, "Restore materials"); renderer.sharedMaterials = entry.originals; Mark(renderer);
+                Undo.RecordObject(backup, "Remove backup"); backup.entries.Remove(entry); Mark(backup);
+                if (backup.entries.Count == 0) Undo.DestroyObjectImmediate(backup);
+                ++restored;
+            }
+            Undo.CollapseUndoOperations(group);
+            message = $"Restored {restored} renderers. Generated material assets are retained.";
+        }
+        void CreateDemo()
+        {
+            var shader = Shader.Find("VRL/Stylized Toon");
+            if (shader == null) { message = "Shader has not imported successfully. Check Console."; return; }
+            var root = new GameObject("VRL Toon Demo"); Undo.RegisterCreatedObjectUndo(root,"Create Toon demo");
+            var sphere = GameObject.CreatePrimitive(PrimitiveType.Sphere); sphere.transform.SetParent(root.transform); sphere.transform.position = Vector3.up;
+            var plane = GameObject.CreatePrimitive(PrimitiveType.Plane); plane.transform.SetParent(root.transform); plane.transform.localScale = Vector3.one * 0.5f;
+            var lightObject = new GameObject("Demo directional light", typeof(Light)); lightObject.transform.SetParent(root.transform);
+            lightObject.transform.rotation = Quaternion.Euler(40,-35,0);
+            var light = lightObject.GetComponent<Light>(); light.type = LightType.Directional; light.intensity = 1.5f; light.shadows = LightShadows.Soft;
+            targetModel = root; Selection.activeGameObject = root; Apply();
+            if (SceneView.lastActiveSceneView != null) SceneView.lastActiveSceneView.Frame(new Bounds(Vector3.up, Vector3.one * 5),false);
+            message = "Demo created in the current scene. Rotate Demo directional light to inspect bands and shadows. Existing scene lights also contribute.";
+        }
+        void DrawTarget()
+        {
+            EditorGUILayout.LabelField("Model target",EditorStyles.boldLabel);
+            EditorGUI.BeginChangeCheck();
+            var next = (GameObject)EditorGUILayout.ObjectField("Target model",targetModel,typeof(GameObject),true);
+            if (EditorGUI.EndChangeCheck()) { targetModel = next; inspected = null; }
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("Use selected model")) { targetModel = Selection.activeGameObject; inspected = null; }
+            if (GUILayout.Button("Clear target")) { targetModel = null; inspected = null; }
+            EditorGUILayout.EndHorizontal();
+            if (targetModel != null && EditorUtility.IsPersistent(targetModel))
+            {
+                EditorGUILayout.HelpBox("Model asset selected. Add a scene instance before applying styles. FBX, GLB and converted Blender models use the same workflow.",MessageType.Info);
+                if (GUILayout.Button("Add target model to scene")) InstantiateTarget();
+            }
+            else if (targetModel != null)
+            {
+                var renderers = Renderers(); int skinned = 0;
+                foreach (var r in renderers) if (r is SkinnedMeshRenderer) ++skinned;
+                EditorGUILayout.LabelField($"{renderers.Count} renderers / {skinned} skinned renderers");
+                EditorGUILayout.HelpBox("All model operations use this target, even when you select a light or material. Clear target to follow the current selection.",MessageType.None);
+            }
+            else EditorGUILayout.HelpBox("Drag a scene model or imported model asset here. With no target, tools follow the current scene selection.",MessageType.Info);
+            EditorGUILayout.HelpBox("Blender: import .blend into Assets with Blender installed, or export FBX/GLB. Wait for Unity to create a model asset, then assign it above. Blender shader nodes are not converted by this tool.",MessageType.None);
+        }
+        void InstantiateTarget()
+        {
+            if (targetModel == null || !EditorUtility.IsPersistent(targetModel)) return;
+            if (!PrefabUtility.IsPartOfPrefabAsset(targetModel))
+            { message = "Choose an imported model or prefab asset. Check the Console if model import failed."; return; }
+            var instance = PrefabUtility.InstantiatePrefab(targetModel) as GameObject;
+            if (instance == null) { message = "Could not instantiate the model asset."; return; }
+            Undo.RegisterCreatedObjectUndo(instance,"Add model to scene");
+            targetModel = instance; inspected = null; Selection.activeGameObject = instance;
+            var renderers = Renderers();
+            if (renderers.Count > 0)
+            {
+                var bounds = renderers[0].bounds;
+                foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+                SceneView.lastActiveSceneView?.Frame(bounds,false);
+                message = "Model added. Click Apply Toon to style it. Original materials and animation setup are preserved.";
+            }
+            else message = "Model added but no mesh renderers were found. Check the asset import settings.";
+        }
+    }
+}

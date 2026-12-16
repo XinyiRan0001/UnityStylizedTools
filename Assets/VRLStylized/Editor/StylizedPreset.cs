@@ -1,0 +1,51 @@
+using UnityEngine;
+
+namespace VRL.Stylized
+{
+    // Only appearance parameters: applying a preset preserves the target's texture,
+    // base tint, UVs, transparency and culling.
+    public sealed class StylizedPreset : ScriptableObject
+    {
+        public int version = 1;
+        public int style;
+        public float outlineWidth;
+        public float deformationInfluence, minimumWidth = 0.5f, maximumWidth = 4;
+        public Color outlineColor = new Color(0.06f,0.035f,0.08f,1);
+        public float celStrength = 0.8f, textureSimplification, colorSteps = 6, saturation = 1;
+        public float rimStrength, rimPower = 3;
+        public Color rimColor = new Color(0.65f,0.8f,1,1);
+        public Color shadow, cool, warm;
+        public float threshold, softness, ambient, highlight, tightness;
+        public void Capture(Material material)
+        {
+            deformationInfluence = material.GetFloat("_DeformationInfluence");
+            minimumWidth = material.GetFloat("_OutlineMinWidth"); maximumWidth = material.GetFloat("_OutlineMaxWidth");
+            outlineWidth = material.GetFloat("_OutlineWidth"); outlineColor = material.GetColor("_OutlineColor");
+            celStrength = material.GetFloat("_CelStrength"); textureSimplification = material.GetFloat("_TextureSimplify");
+            colorSteps = material.GetFloat("_ColorSteps"); saturation = material.GetFloat("_Saturation");
+            rimStrength = material.GetFloat("_RimStrength"); rimPower = material.GetFloat("_RimPower"); rimColor = material.GetColor("_RimColor");
+            style = Mathf.RoundToInt(material.GetFloat("_Style"));
+            shadow = material.GetColor("_ShadowTint");
+            cool = material.GetColor("_CoolColor"); warm = material.GetColor("_WarmColor");
+            threshold = material.GetFloat("_Threshold"); softness = material.GetFloat("_Softness");
+            ambient = material.GetFloat("_AmbientStrength"); highlight = material.GetFloat("_SpecularStrength");
+            tightness = material.GetFloat("_SpecularPower");
+        }
+        public void ApplyTo(Material material)
+        {
+            if (version != 1) throw new System.InvalidOperationException("Unsupported preset version");
+            material.SetFloat("_DeformationInfluence",deformationInfluence);
+            material.SetFloat("_OutlineMinWidth",minimumWidth); material.SetFloat("_OutlineMaxWidth",maximumWidth);
+            material.SetFloat("_OutlineWidth",outlineWidth); material.SetColor("_OutlineColor",outlineColor);
+            material.SetFloat("_CelStrength",celStrength); material.SetFloat("_TextureSimplify",textureSimplification);
+            material.SetFloat("_ColorSteps",colorSteps); material.SetFloat("_Saturation",saturation);
+            material.SetFloat("_RimStrength",rimStrength); material.SetFloat("_RimPower",rimPower); material.SetColor("_RimColor",rimColor);
+            material.SetFloat("_Style", Mathf.Clamp(style,0,1));
+            material.SetColor("_ShadowTint",shadow);
+            material.SetColor("_CoolColor",cool); material.SetColor("_WarmColor",warm);
+            material.SetFloat("_Threshold",threshold); material.SetFloat("_Softness",softness);
+            material.SetFloat("_AmbientStrength",ambient); material.SetFloat("_SpecularStrength",highlight);
+            material.SetFloat("_SpecularPower",tightness);
+        }
+    }
+}
