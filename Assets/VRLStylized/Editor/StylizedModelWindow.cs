@@ -16,6 +16,7 @@ namespace VRL.Stylized
         bool socketDetails;
         [SerializeField] GameObject targetModel;
         [SerializeField] StylizedPreset preset;
+        [SerializeField] FaceSdfEditor faceSdf = new FaceSdfEditor();
         [MenuItem("Tools/VRL/Stylized Model")]
         static void Open() => GetWindow<StylizedModelWindow>("VRL Stylized Model");
         void OnSelectionChange() { if (!targetModel) socketTarget = null; Repaint(); }
@@ -72,12 +73,18 @@ namespace VRL.Stylized
             var shadow = EditorGUILayout.ColorField("Socket shadow color", target.GetColor("_SocketShadowColor"));
             float strength = EditorGUILayout.Slider("Shadow strength", target.GetFloat("_SocketShadowStrength"), 0, 1);
             float lineHeight = EditorGUILayout.Slider(new GUIContent("Shadow line height",
-                "0 = bottom, 0.5 = middle, 1 = top. Only the area above the line is shaded."),
+                "Rest height before lighting. 0 = bottom, 0.5 = middle, 1 = top."),
                 target.GetFloat("_SocketLineHeight"), 0, 1);
+            float lidFollow = EditorGUILayout.Slider(new GUIContent("Lid Light Influence",
+                "Rotate the main directional light to move and tilt the lid shadow. Zero locks the line."),
+                target.GetFloat("_SocketLidFollow"), 0, 1);
             float lineSoftness = EditorGUILayout.Slider(new GUIContent("Shadow Line Softness",
                 "Width of the transition around the shadow line. Zero keeps a hard edge."),
                 target.GetFloat("_SocketLineSoftness"), 0, 1);
             EditorGUILayout.LabelField("Pupil shadow", EditorStyles.boldLabel);
+            float castFollow = EditorGUILayout.Slider(new GUIContent("Pupil Light Influence",
+                "Move the shadow away from the main light. Zero uses only the X and Y offsets."),
+                target.GetFloat("_SocketCastFollow"), 0, 1);
             float radius = EditorGUILayout.Slider("Pupil shadow size", target.GetFloat("_SocketCastRadius"), 0, 1.5f);
             float softness = EditorGUILayout.Slider("Pupil shadow softness", target.GetFloat("_SocketShadowSoftness"), 0, 0.5f);
             var offset = target.GetVector("_SocketCastOffset");
@@ -97,6 +104,8 @@ namespace VRL.Stylized
                 target.SetColor("_SocketShadowColor", shadow);
                 target.SetFloat("_SocketShadowStrength", strength);
                 target.SetFloat("_SocketLineHeight", lineHeight);
+                target.SetFloat("_SocketLidFollow", lidFollow);
+                target.SetFloat("_SocketCastFollow", castFollow);
                 target.SetFloat("_SocketLineSoftness", lineSoftness);
                 target.SetFloat("_SocketShadowSoftness", softness);
                 target.SetFloat("_SocketCastRadius", radius);
@@ -160,6 +169,23 @@ namespace VRL.Stylized
             var shadow = EditorGUILayout.ColorField("Shadow tint", inspected.GetColor("_ShadowTint"));
             float threshold = EditorGUILayout.Slider("Light threshold", inspected.GetFloat("_Threshold"), -1, 1);
             float softness = EditorGUILayout.Slider("Band softness", inspected.GetFloat("_Softness"), 0.005f, 0.5f);
+            int bodyMode = EditorGUILayout.Popup("Body Shading", Mathf.RoundToInt(inspected.GetFloat("_BodyShading")),
+                new[] { "Auto", "Match Face", "Original" });
+            float bodySoftness = inspected.GetFloat("_BodySoftness");
+            if (bodyMode != 2)
+            {
+                bodySoftness = EditorGUILayout.Slider("Body Shadow Softness", bodySoftness, 0.001f, 0.5f);
+                EditorGUILayout.HelpBox("Auto matches clean face lighting on shared two-socket skin materials. Choose Match Face for separate skin materials. Matched areas skip cast shadows and MatCap.", MessageType.Info);
+            }
+            EditorGUILayout.LabelField("Light / Shadow Boundary", EditorStyles.boldLabel);
+            float lineWidth = EditorGUILayout.Slider("Line width (px)", inspected.GetFloat("_TerminatorWidth"), 0, 12);
+            var lineColor = EditorGUILayout.ColorField("Line color", inspected.GetColor("_TerminatorColor"));
+            float lineOpacity = EditorGUILayout.Slider("Line opacity", inspected.GetFloat("_TerminatorOpacity"), 0, 1);
+            float lineFeather = EditorGUILayout.Slider("Line softness", inspected.GetFloat("_TerminatorFeather"), 0, 1);
+            float rampEdge = inspected.GetFloat("_TerminatorRamp");
+            if (style == 0 && inspected.GetFloat("_RampStrength") > 0)
+                rampEdge = EditorGUILayout.Slider("Ramp boundary", rampEdge, 0, 1);
+            EditorGUILayout.LabelField("Lighting", EditorStyles.boldLabel);
             float ambient = EditorGUILayout.Slider("Environment fill", inspected.GetFloat("_AmbientStrength"), 0, 2);
             float specular = EditorGUILayout.Slider("Highlight strength", inspected.GetFloat("_SpecularStrength"), 0, 2);
             float power = EditorGUILayout.Slider("Highlight tightness", inspected.GetFloat("_SpecularPower"), 4, 128);
@@ -195,6 +221,13 @@ namespace VRL.Stylized
                 inspected.SetTexture("_BaseMap", texture);
                 inspected.SetColor("_BaseColor", tint); inspected.SetColor("_ShadowTint", shadow);
                 inspected.SetFloat("_Threshold", threshold); inspected.SetFloat("_Softness", softness);
+                inspected.SetFloat("_BodyShading", bodyMode);
+                inspected.SetFloat("_BodySoftness", bodySoftness);
+                inspected.SetFloat("_TerminatorWidth", lineWidth);
+                inspected.SetColor("_TerminatorColor", lineColor);
+                inspected.SetFloat("_TerminatorOpacity", lineOpacity);
+                inspected.SetFloat("_TerminatorFeather", lineFeather);
+                inspected.SetFloat("_TerminatorRamp", rampEdge);
                 inspected.SetFloat("_AmbientStrength", ambient); inspected.SetFloat("_SpecularStrength", specular);
                 inspected.SetFloat("_SpecularPower", power); inspected.SetFloat("_AlphaClip", alpha ? 1 : 0);
                 inspected.SetFloat("_Cutoff", cutoff); inspected.SetFloat("_Cull", (float)cull);
@@ -206,6 +239,7 @@ namespace VRL.Stylized
             EditorGUILayout.HelpBox("Lighting: select Demo directional light in the Hierarchy and press E to rotate. Move point and spot lights; rotate directional lights.", MessageType.Info);
             EditorGUILayout.Space();
             if (inspected.GetFloat("_Style") < 0.5f) ToonRamp.Draw(inspected);
+            faceSdf.Draw(inspected, Renderers());
             ToonMatCap.Draw(inspected);
             EditorGUILayout.LabelField("Style presets (preserve base texture and alpha)", EditorStyles.boldLabel);
             preset = (StylizedPreset)EditorGUILayout.ObjectField("Preset", preset, typeof(StylizedPreset), false);

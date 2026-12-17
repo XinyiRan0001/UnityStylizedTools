@@ -13,6 +13,14 @@ namespace VRL.Stylized
         {
             var shader = Shader.Find("VRL/Stylized Toon");
             if (shader == null) throw new Exception("Toon shader missing");
+            var sdf = FaceSdfEditor.Generate(AnimationCurve.Linear(0,0.5f,1,0.5f));
+            try
+            {
+                if (sdf.isDataSRGB || sdf.GetPixel(0,128).r > 0.01f ||
+                    Mathf.Abs(sdf.GetPixel(128,128).r - 0.5f) > 0.01f || sdf.GetPixel(255,128).r < 0.99f)
+                    throw new Exception("Face SDF encoding mismatch");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(sdf); }
             var composite = Shader.Find("Hidden/VRL/OutlineComposite");
             if (!composite) throw new Exception("Outline composite missing");
             var outline = new Material(composite);
@@ -38,6 +46,7 @@ namespace VRL.Stylized
                 var target = new Material(shader);
                 try
                 {
+                    if (converted.GetFloat("_FaceEnabled") != 0) throw new Exception("Face SDF should default to off");
                     if (converted.GetFloat("_RampStrength") != 0) throw new Exception("Ramp should default to off");
                     converted.SetTexture("_RampMap", Texture2D.grayTexture);
                     converted.SetFloat("_RampStrength", 0.75f);
@@ -61,11 +70,16 @@ namespace VRL.Stylized
                     converted.SetFloat("_MatCapIntensity", 0.25f);
                     converted.SetColor("_MatCapTint", Color.green);
                     target.SetTexture("_MatCapMask", Texture2D.blackTexture);
+                    if (converted.GetFloat("_TerminatorWidth") != 0) throw new Exception("Boundary should default to off");
+                    converted.SetFloat("_TerminatorWidth", 2.5f);
+                    converted.SetColor("_TerminatorColor", Color.red);
                     preset.Capture(converted);
                     target.SetTexture("_BaseMap",Texture2D.blackTexture);
                     target.SetColor("_BaseColor",Color.red);
                     target.SetFloat("_Cutoff",0.73f);
                     preset.ApplyTo(target);
+                    if (target.GetFloat("_TerminatorWidth") != 2.5f || target.GetColor("_TerminatorColor") != Color.red)
+                        throw new Exception("Shadow boundary preset mismatch");
                     if (target.GetTexture("_MatCapMap") != Texture2D.whiteTexture ||
                         target.GetTexture("_MatCapMask") != Texture2D.blackTexture ||
                         target.GetFloat("_MatCapEnabled") != 1 || target.GetFloat("_MatCapBlend") != 2 ||

@@ -10,6 +10,8 @@ namespace VRL.Stylized
         public int style;
         public Texture2D rampMap;
         public float rampStrength;
+        public float lineWidth, lineOpacity = 0.65f, lineFeather = 0.35f, rampEdge = 0.52f;
+        public Color lineColor = new Color(0.94f,0.57f,0.49f,1);
         public Texture2D matCap;
         public Color matCapTint = Color.white;
         public Color darkGrade = Color.white, lightGrade = Color.white;
@@ -28,6 +30,11 @@ namespace VRL.Stylized
             lightGrade = material.GetColor("_LightGrade");
             rampMap = material.GetTexture("_RampMap") as Texture2D;
             rampStrength = material.GetFloat("_RampStrength");
+            lineWidth = material.GetFloat("_TerminatorWidth");
+            lineOpacity = material.GetFloat("_TerminatorOpacity");
+            lineFeather = material.GetFloat("_TerminatorFeather");
+            rampEdge = material.GetFloat("_TerminatorRamp");
+            lineColor = material.GetColor("_TerminatorColor");
             matCap = material.GetTexture("_MatCapMap") as Texture2D;
             matCapTint = material.GetColor("_MatCapTint");
             matCapEnabled = material.GetFloat("_MatCapEnabled");
@@ -54,6 +61,11 @@ namespace VRL.Stylized
             material.SetColor("_LightGrade", lightGrade);
             material.SetTexture("_RampMap", rampMap);
             material.SetFloat("_RampStrength", rampMap ? rampStrength : 0);
+            material.SetFloat("_TerminatorWidth", lineWidth);
+            material.SetFloat("_TerminatorOpacity", lineOpacity);
+            material.SetFloat("_TerminatorFeather", lineFeather);
+            material.SetFloat("_TerminatorRamp", rampEdge);
+            material.SetColor("_TerminatorColor", lineColor);
             // Masks follow the target mesh UVs and stay local to the material.
             material.SetTexture("_MatCapMap", matCap);
             material.SetColor("_MatCapTint", matCapTint);
