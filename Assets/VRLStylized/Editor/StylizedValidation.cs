@@ -13,6 +13,23 @@ namespace VRL.Stylized
         {
             var shader = Shader.Find("VRL/Stylized Toon");
             if (shader == null) throw new Exception("Toon shader missing");
+            var character = new GameObject("Bangs source test", typeof(Animator));
+            try
+            {
+                var face = new GameObject("Face", typeof(SkinnedMeshRenderer));
+                face.transform.SetParent(character.transform);
+                var frame = face.AddComponent<FaceFrame>();
+                frame.head = face.transform;
+                var fringe = new GameObject("Fringe", typeof(SkinnedMeshRenderer));
+                fringe.transform.SetParent(character.transform);
+                if (!BangsShadowEditor.CharacterMeshes(frame).Contains(fringe.GetComponent<Renderer>()))
+                    throw new Exception("Selecting the face missed the sibling bangs mesh");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(character); }
+            var bangs = new byte[512*512];
+            BangsShadowEditor.Raster(bangs,new Vector3(0,0,1),new Vector3(10,0,1),new Vector3(0,10,-1));
+            if (bangs[513] != 255 || bangs[7*512+1] != 0 || bangs[9*512+9] != 0)
+                throw new Exception("Bangs mask failed front-plane clipping");
             var sdf = FaceSdfEditor.Generate(AnimationCurve.Linear(0,0.5f,1,0.5f));
             try
             {
@@ -47,6 +64,7 @@ namespace VRL.Stylized
                 try
                 {
                     if (converted.GetFloat("_FaceEnabled") != 0) throw new Exception("Face SDF should default to off");
+                    if (converted.GetFloat("_FringeEnabled") != 0) throw new Exception("Bangs shadow should default to off");
                     if (converted.GetFloat("_RampStrength") != 0) throw new Exception("Ramp should default to off");
                     converted.SetTexture("_RampMap", Texture2D.grayTexture);
                     converted.SetFloat("_RampStrength", 0.75f);
@@ -73,13 +91,41 @@ namespace VRL.Stylized
                     if (converted.GetFloat("_TerminatorWidth") != 0) throw new Exception("Boundary should default to off");
                     converted.SetFloat("_TerminatorWidth", 2.5f);
                     converted.SetColor("_TerminatorColor", Color.red);
+                    if (converted.GetFloat("_HairEnabled") != 0) throw new Exception("Hair should default to off");
+                    if (converted.GetFloat("_HairRing") != 0 || converted.GetFloat("_HairFlowStrength") != 0)
+                        throw new Exception("Existing hair materials must retain their original highlights");
+                    var flow = StylizedModelWindow.CreateFlowSample();
+                    try
+                    {
+                        if (flow.isDataSRGB || flow.GetPixel(16,0).r < 0.75f || flow.GetPixel(48,0).r > 0.25f)
+                            throw new Exception("Unexpected hair flow encoding");
+                    }
+                    finally { UnityEngine.Object.DestroyImmediate(flow); }
+                    converted.SetFloat("_HairRing",0.5f);
+                    converted.SetColor("_HairRingColor",Color.blue);
+                    converted.SetFloat("_HairEnabled",1);
+                    converted.SetFloat("_HairWidth",0.25f);
+                    converted.SetColor("_HairSecondaryColor",Color.green);
                     preset.Capture(converted);
+                    preset.ApplyTo(target);
+                    if (target.GetFloat("_HairEnabled") != 0 || target.GetFloat("_HairWidth") == 0.25f)
+                        throw new Exception("Hair settings leaked onto a non-hair material");
+                    target.SetFloat("_HairEnabled",1);
+                    target.SetVector("_HairDirection",new Vector4(1,0,0,0));
+                    target.SetTexture("_HairMask",Texture2D.blackTexture);
+                    target.SetTexture("_HairFlow",Texture2D.grayTexture);
+                    target.SetFloat("_HairFlowStrength",0.75f);
                     target.SetTexture("_BaseMap",Texture2D.blackTexture);
                     target.SetColor("_BaseColor",Color.red);
                     target.SetFloat("_Cutoff",0.73f);
                     preset.ApplyTo(target);
                     if (target.GetFloat("_TerminatorWidth") != 2.5f || target.GetColor("_TerminatorColor") != Color.red)
                         throw new Exception("Shadow boundary preset mismatch");
+                    if (target.GetFloat("_HairWidth") != 0.25f || target.GetColor("_HairSecondaryColor") != Color.green ||
+                        target.GetFloat("_HairRing") != 0.5f || target.GetColor("_HairRingColor") != Color.blue ||
+                        target.GetTexture("_HairFlow") != Texture2D.grayTexture || target.GetFloat("_HairFlowStrength") != 0.75f ||
+                        target.GetVector("_HairDirection").x != 1 || target.GetTexture("_HairMask") != Texture2D.blackTexture)
+                        throw new Exception("Hair preset mismatch or overwritten mask/direction");
                     if (target.GetTexture("_MatCapMap") != Texture2D.whiteTexture ||
                         target.GetTexture("_MatCapMask") != Texture2D.blackTexture ||
                         target.GetFloat("_MatCapEnabled") != 1 || target.GetFloat("_MatCapBlend") != 2 ||

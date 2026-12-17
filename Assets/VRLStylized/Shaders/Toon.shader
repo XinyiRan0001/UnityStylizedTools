@@ -44,6 +44,13 @@ Shader "VRL/Stylized Toon"
         _BodySoftness("Body Shadow Softness", Range(0.001,0.5)) = 0.09
         _FaceOffset("Face shadow offset", Range(-0.5,0.5)) = 0
         _FaceVertical("Vertical Light Influence", Range(0,1)) = 1
+        [ToggleUI] _FringeEnabled("Enable Bangs Shadow", Float) = 0
+        [NoScaleOffset] _FringeMap("Bangs Mask", 2D) = "black" {}
+        _FringeTint("Bangs Shadow Tint", Color) = (0.72,0.53,0.68,1)
+        _FringeStrength("Bangs Shadow Strength", Range(0,1)) = 0.55
+        _FringeDistance("Light Travel", Range(0,0.25)) = 0.095
+        _FringeSoftness("Bangs Softness", Range(0,4)) = 1.8
+        _FringeDrop("Bangs Drop", Range(-0.1,0.2)) = 0.025
         _FaceForward("Face forward (local)", Vector) = (0,0,1,0)
         _FaceRight("Face right (local)", Vector) = (1,0,0,0)
         _DarkGrade("Final shadow tint", Color) = (1,1,1,1)
@@ -69,6 +76,26 @@ Shader "VRL/Stylized Toon"
         _MatCapRotation("MatCap rotation", Range(-180,180)) = 0
         _AmbientStrength("Environment strength", Range(0,2)) = 0.5
         _SpecularStrength("Highlight strength", Range(0,2)) = 0.2
+        [ToggleUI] _HairEnabled("Enable Hair Shading", Float) = 0
+        _HairDirection("Strand direction (local)", Vector) = (0,1,0,0)
+        _HairColor("Hair highlight color", Color) = (1,0.83,0.72,1)
+        _HairStrength("Hair highlight strength", Range(0,2)) = 0.55
+        _HairWidth("Hair highlight width", Range(0.01,0.5)) = 0.11
+        _HairSoftness("Hair highlight softness", Range(0.001,0.3)) = 0.035
+        _HairPosition("Hair highlight position", Range(-1,1)) = 0.08
+        _HairBreakup("Highlight breakup", Range(0,0.15)) = 0.018
+        _HairSecondary("Secondary strength", Range(0,1)) = 0.18
+        _HairSecondaryOffset("Secondary offset", Range(-0.8,0.8)) = -0.28
+        _HairSecondaryColor("Secondary color", Color) = (0.74,0.7,1,1)
+        [NoScaleOffset] _HairMask("Hair highlight mask (R)", 2D) = "white" {}
+        [NoScaleOffset] _HairFlow("Flow Map (linear RG)", 2D) = "gray" {}
+        _HairFlowStrength("Flow Influence", Range(0,1)) = 0
+        _HairRing("Ring Strength", Range(0,2)) = 0
+        _HairRingColor("Ring Color", Color) = (1,0.85,0.76,1)
+        _HairRingHeight("Ring Height", Range(-1,1)) = 0.4
+        _HairRingWidth("Ring Width", Range(0.01,0.4)) = 0.09
+        _HairRingSoftness("Ring Softness", Range(0.001,0.25)) = 0.035
+        _HairRingFollow("Ring Light and View Influence", Range(0,1)) = 0.3
         _SpecularPower("Highlight tightness", Range(4,128)) = 48
         [Toggle(_ALPHATEST_ON)] _AlphaClip("Alpha clipping", Float) = 0
         _Cutoff("Alpha cutoff", Range(0,1)) = 0.5
@@ -86,16 +113,26 @@ Shader "VRL/Stylized Toon"
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
         TEXTURE2D(_RampMap); SAMPLER(sampler_RampMap);
         TEXTURE2D(_FaceSDF);
+        TEXTURE2D(_FringeMap);
         // Optional per-renderer head frame. Width and height are stored in w.
         float4 _VRLHeadCenter, _VRLHeadForward, _VRLHeadRight;
         TEXTURE2D(_MatCapMap); SAMPLER(sampler_MatCapMap);
         TEXTURE2D(_MatCapMask); SAMPLER(sampler_MatCapMask);
+        TEXTURE2D(_HairMask); SAMPLER(sampler_HairMask);
+        TEXTURE2D(_HairFlow); SAMPLER(sampler_HairFlow);
         CBUFFER_START(UnityPerMaterial)
+        float4 _HairDirection, _HairColor, _HairSecondaryColor;
+        float4 _HairRingColor;
+        float _HairFlowStrength, _HairRing, _HairRingHeight, _HairRingWidth, _HairRingSoftness, _HairRingFollow;
+        float _HairEnabled, _HairStrength, _HairWidth, _HairSoftness, _HairPosition;
+        float _HairBreakup, _HairSecondary, _HairSecondaryOffset;
         float4 _FaceTint, _FaceForward, _FaceRight;
         float _FaceEnabled, _FaceStrength, _FaceSoftness, _FaceOffset;
         float _BodyShading, _BodySoftness;
         float _FaceMatchShadow, _FaceRampPoint;
         float _FaceVertical;
+        float4 _FringeTint;
+        float _FringeEnabled, _FringeStrength, _FringeDistance, _FringeSoftness, _FringeDrop;
         float _FaceClean;
         float4 _MatCapTint;
         float _MatCapEnabled, _MatCapBlend, _MatCapIntensity, _MatCapRotation;
@@ -178,6 +215,68 @@ Shader "VRL/Stylized Toon"
             // The two shadows share a palette and do not darken twice where they overlap.
             float shadow = max(lid, _SocketCastRadius > 0 ? pupilShadow : 0);
             return lerp(_SocketColor.rgb, _SocketShadowColor.rgb, shadow * _SocketShadowStrength);
+        }
+        float3 HairHighlight(float3 n, float3 view, Light key, float2 uv, float3 world)
+        {
+            // Project the artist's strand axis onto the surface, even on meshes without tangents.
+            float3 axis = TransformObjectToWorldDir(_HairDirection.xyz, false);
+            axis = SafeNormalize(axis);
+            float3 strand = axis - n * dot(n,axis);
+            if (_HairFlowStrength > 0)
+            {
+                // Invert the UV Jacobian to follow painted UV vectors on mirrored islands too.
+                float2 flow = SAMPLE_TEXTURE2D(_HairFlow,sampler_HairFlow,uv).rg * 2 - 1;
+                float2 dx = ddx(uv), dy = ddy(uv);
+                float det = dx.x * dy.y - dx.y * dy.x;
+                float2 screenDir = float2(dy.y*flow.x - dy.x*flow.y, dx.x*flow.y - dx.y*flow.x);
+                screenDir *= sign(det) / max(length(screenDir), 1e-12);
+                float3 mapped = ddx(world) * screenDir.x + ddy(world) * screenDir.y;
+                mapped -= n * dot(n,mapped);
+                float valid = step(1e-5 * length(dx) * length(dy) + 1e-16, abs(det));
+                float weight = valid * smoothstep(0.02,0.15,length(flow)) * _HairFlowStrength;
+                strand = lerp(strand, mapped / max(length(mapped),1e-10), weight);
+            }
+            float poleFade = smoothstep(0.001,0.05,dot(strand,strand));
+            float3 halfway = SafeNormalize(view + key.direction);
+            float phase = uv.x * 370 + uv.y * 13;
+            float variation = sin(phase) * 0.65 + sin(phase * 2.31) * 0.35;
+            float d = dot(SafeNormalize(strand),halfway) - _HairPosition + _HairBreakup * variation;
+            float feather = max(_HairSoftness, min(0.2, 0.5 * fwidth(d)));
+            float firstBand = 1 - smoothstep(_HairWidth-feather,_HairWidth+feather,abs(d));
+            float w = _HairWidth * 0.55;
+            float secondBand = 1 - smoothstep(w-feather,w+feather,abs(d-_HairSecondaryOffset));
+            float mask = SAMPLE_TEXTURE2D(_HairMask,sampler_HairMask,uv).r;
+            float visibility = mask * smoothstep(0,0.45,dot(n,key.direction)) *
+                               saturate(dot(n,view)*4) * key.distanceAttenuation * key.shadowAttenuation;
+            float3 highlights = (firstBand * _HairColor.rgb + secondBand * _HairSecondaryColor.rgb * _HairSecondary) *
+                                _HairStrength * poleFade;
+            if (_HairRing > 0)
+            {
+                // A latitude band on the normal sphere stays continuous across UV seams.
+                float latitude = dot(n,axis) - _HairRingHeight - _HairRingFollow * dot(halfway,axis) * 0.5;
+                float edge = max(_HairRingSoftness, min(0.15,0.5*fwidth(latitude)));
+                float ringBand = 1 - smoothstep(_HairRingWidth-edge,_HairRingWidth+edge,abs(latitude));
+                highlights += _HairRingColor.rgb * (ringBand * _HairRing);
+            }
+            return highlights * visibility * key.color;
+        }
+        float FringeShadow(float3 world, float3 lightDir)
+        {
+            if (_FringeEnabled < 0.5 || _VRLHeadRight.w <= 0) return 0;
+            float3 f = _VRLHeadForward.xyz;
+            float3 r = _VRLHeadRight.xyz;
+            float3 up = cross(f,r);
+            float3 d = world - _VRLHeadCenter.xyz;
+            float2 size = max(float2(_VRLHeadRight.w,_VRLHeadForward.w),0.00001);
+            float2 p = float2(dot(d,r),dot(d,up)) / size;
+            // Trace toward the light on the head plane. A high light moves the shadow down.
+            float2 ray = float2(dot(lightDir,r),dot(lightDir,up));
+            float2 uv = p + 0.5 + ray * _FringeDistance * size.x / size + float2(0,_FringeDrop);
+            float coverage = SAMPLE_TEXTURE2D_LOD(_FringeMap,sampler_LinearClamp,uv,_FringeSoftness).r;
+            float bounds = 1 - smoothstep(0.47,0.5,max(abs(uv.x-0.5),abs(uv.y-0.5)));
+            float forehead = smoothstep(-0.18,-0.04,p.y) * (1-smoothstep(0.35,0.46,abs(p.x)));
+            float front = smoothstep(-0.25,-0.09,dot(d,f)/size.x);
+            return coverage * bounds * forehead * front * smoothstep(-0.35,0.1,dot(lightDir,f));
         }
         float4 FaceBand(float3 world, float2 uv, float3 lightDir)
         {
@@ -267,7 +366,7 @@ Shader "VRL/Stylized Toon"
                 float3 coolWarm = lerp(_CoolColor.rgb, _WarmColor.rgb, band) * saturate(dot(n,light.direction)*0.5+0.5);
                 diffuse = albedo * lerp(coolWarm, facePalette, face.y) * light.shadowAttenuation;
             }
-            return (diffuse * light.distanceAttenuation + spec * _SpecularStrength * visibility) * light.color;
+            return (diffuse * light.distanceAttenuation + spec * _SpecularStrength * (1-_HairEnabled) * visibility) * light.color;
         }
         ENDHLSL
         Pass
@@ -393,6 +492,10 @@ Shader "VRL/Stylized Toon"
                     float edgeWeight = lerp(ShadowLine(field, bodySlope), ShadowLine(face.z, face.w) * _FaceStrength, face.y);
                     color = lerp(color, _TerminatorColor.rgb, edgeWeight * _TerminatorOpacity * saturate(_TerminatorWidth));
                 }
+                UNITY_BRANCH if (_HairEnabled > 0.5)
+                    color += HairHighlight(n, view, main, i.uv, i.positionWS);
+                float fringe = FringeShadow(i.positionWS,main.direction);
+                color *= lerp(float3(1,1,1), _FringeTint.rgb, fringe * _FringeStrength * saturate(main.distanceAttenuation));
                 if (socket > 0) color = lerp(color, SocketLighting(frac(i.uv), main.direction), socket);
                 return float4(color,1);
             }

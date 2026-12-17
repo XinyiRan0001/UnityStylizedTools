@@ -8,6 +8,7 @@ namespace VRL.Stylized
     internal sealed class FaceSdfEditor
     {
         [SerializeField] bool expanded;
+        [SerializeField] BangsShadowEditor bangs = new BangsShadowEditor();
         [SerializeField] AnimationCurve boundary = new AnimationCurve(
             new Keyframe(0,0.5f), new Keyframe(0.32f,0.51f), new Keyframe(0.43f,0.41f),
             new Keyframe(0.53f,0.49f), new Keyframe(0.72f,0.52f), new Keyframe(1,0.5f));
@@ -134,6 +135,7 @@ namespace VRL.Stylized
                 EditorGUILayout.HelpBox("Using material UVs. Use a dedicated face material with non-overlapping UVs.",MessageType.Info);
             if (skin && GUILayout.Button("Calibrate from eye sockets · " + skin.name))
                 Calibrate(skin,m);
+            bangs.Draw(m, tracked ? frame : null);
         }
 
         static bool Inside(Vector2 uv, Vector4 region)

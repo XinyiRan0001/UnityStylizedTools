@@ -8,6 +8,11 @@ namespace VRL.Stylized
     {
         public int version = 1;
         public int style;
+        public bool hasHairStyle;
+        public Color hairColor, secondaryColor;
+        public Color ringColor = new Color(1,0.85f,0.76f,1);
+        public float ringStrength, ringHeight = 0.4f, ringWidth = 0.09f, ringSoftness = 0.035f, ringFollow = 0.3f;
+        public float hairStrength, hairWidth, hairSoftness, hairPosition, breakup, secondary, secondaryOffset;
         public Texture2D rampMap;
         public float rampStrength;
         public float lineWidth, lineOpacity = 0.65f, lineFeather = 0.35f, rampEdge = 0.52f;
@@ -26,6 +31,22 @@ namespace VRL.Stylized
         public float threshold, softness, ambient, highlight, tightness;
         public void Capture(Material material)
         {
+            hasHairStyle = material.GetFloat("_HairEnabled") > 0.5f;
+            hairColor = material.GetColor("_HairColor");
+            ringColor = material.GetColor("_HairRingColor");
+            ringStrength = material.GetFloat("_HairRing");
+            ringHeight = material.GetFloat("_HairRingHeight");
+            ringWidth = material.GetFloat("_HairRingWidth");
+            ringSoftness = material.GetFloat("_HairRingSoftness");
+            ringFollow = material.GetFloat("_HairRingFollow");
+            secondaryColor = material.GetColor("_HairSecondaryColor");
+            hairStrength = material.GetFloat("_HairStrength");
+            hairWidth = material.GetFloat("_HairWidth");
+            hairSoftness = material.GetFloat("_HairSoftness");
+            hairPosition = material.GetFloat("_HairPosition");
+            breakup = material.GetFloat("_HairBreakup");
+            secondary = material.GetFloat("_HairSecondary");
+            secondaryOffset = material.GetFloat("_HairSecondaryOffset");
             darkGrade = material.GetColor("_DarkGrade");
             lightGrade = material.GetColor("_LightGrade");
             rampMap = material.GetTexture("_RampMap") as Texture2D;
@@ -57,6 +78,25 @@ namespace VRL.Stylized
         public void ApplyTo(Material material)
         {
             if (version != 1) throw new System.InvalidOperationException("Unsupported preset version");
+            // A bulk style change must not turn skin and clothing into hair.
+            if (hasHairStyle && material.GetFloat("_HairEnabled") > 0.5f)
+            {
+                material.SetColor("_HairColor",hairColor);
+                material.SetColor("_HairRingColor",ringColor);
+                material.SetFloat("_HairRing",ringStrength);
+                material.SetFloat("_HairRingHeight",ringHeight);
+                material.SetFloat("_HairRingWidth",ringWidth);
+                material.SetFloat("_HairRingSoftness",ringSoftness);
+                material.SetFloat("_HairRingFollow",ringFollow);
+                material.SetColor("_HairSecondaryColor",secondaryColor);
+                material.SetFloat("_HairStrength",hairStrength);
+                material.SetFloat("_HairWidth",hairWidth);
+                material.SetFloat("_HairSoftness",hairSoftness);
+                material.SetFloat("_HairPosition",hairPosition);
+                material.SetFloat("_HairBreakup",breakup);
+                material.SetFloat("_HairSecondary",secondary);
+                material.SetFloat("_HairSecondaryOffset",secondaryOffset);
+            }
             material.SetColor("_DarkGrade", darkGrade);
             material.SetColor("_LightGrade", lightGrade);
             material.SetTexture("_RampMap", rampMap);

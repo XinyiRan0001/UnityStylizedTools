@@ -14,6 +14,7 @@ namespace VRL.Stylized
         Material inspected;
         [SerializeField] Material socketTarget;
         bool socketDetails;
+        bool hairExpanded;
         [SerializeField] GameObject targetModel;
         [SerializeField] StylizedPreset preset;
         [SerializeField] FaceSdfEditor faceSdf = new FaceSdfEditor();
@@ -118,6 +119,107 @@ namespace VRL.Stylized
                 SceneView.RepaintAll();
             }
             EditorGUILayout.Space();
+        }
+
+        internal static Texture2D CreateFlowSample()
+        {
+            const int size = 128;
+            var map = new Texture2D(size,size,TextureFormat.RGBA32,true,true)
+                { name = "Wavy Hair Flow", wrapMode = TextureWrapMode.Repeat };
+            var pixels = new Color32[size*size];
+            for (int y=0; y<size; y++)
+            for (int x=0; x<size; x++)
+            {
+                float angle = 0.65f * Mathf.Sin(2*Mathf.PI*(2*x+y)/size);
+                pixels[y*size+x] = new Color(0.5f+0.5f*Mathf.Sin(angle),0.5f+0.5f*Mathf.Cos(angle),0,1);
+            }
+            map.SetPixels32(pixels);
+            map.Apply(true);
+            return map;
+        }
+
+        void DrawHair(Material m)
+        {
+            hairExpanded = EditorGUILayout.Foldout(hairExpanded, "Hair Shading", true);
+            if (!hairExpanded) return;
+            EditorGUILayout.HelpBox("Select a hair material and enable shading. Rotate the main light or orbit the camera to see the highlights. Reduce MatCap intensity if the hair looks too bright.", MessageType.Info);
+            EditorGUI.BeginChangeCheck();
+            bool enabled = EditorGUILayout.Toggle("Enable Hair Shading", m.GetFloat("_HairEnabled") > 0.5f);
+            bool createdFlow = false;
+            using (new EditorGUI.DisabledScope(!enabled))
+            {
+                EditorGUILayout.LabelField("1   Strand Highlights", EditorStyles.boldLabel);
+                EditorGUILayout.HelpBox("Start with (0, 1, 0) for upright hair. Position slides the band. Set Breakup to 0 for a smooth band. This replaces standard specular highlights.", MessageType.None);
+                Vector3 axis = EditorGUILayout.Vector3Field("Strand Direction (Local)", m.GetVector("_HairDirection"));
+                if (axis.sqrMagnitude < 0.0001f)
+                    EditorGUILayout.HelpBox("Use a nonzero direction, such as (0, 1, 0).", MessageType.Warning);
+                var color = EditorGUILayout.ColorField("Highlight Color", m.GetColor("_HairColor"));
+                float strength = EditorGUILayout.Slider("Highlight Strength",m.GetFloat("_HairStrength"),0,2);
+                float width = EditorGUILayout.Slider("Highlight Width",m.GetFloat("_HairWidth"),0.01f,0.5f);
+                float softness = EditorGUILayout.Slider("Highlight Softness",m.GetFloat("_HairSoftness"),0.001f,0.3f);
+                float position = EditorGUILayout.Slider("Highlight Position",m.GetFloat("_HairPosition"),-1,1);
+                float breakup = EditorGUILayout.Slider("Highlight Breakup",m.GetFloat("_HairBreakup"),0,0.15f);
+                EditorGUILayout.LabelField("Secondary Highlight", EditorStyles.boldLabel);
+                var second = EditorGUILayout.ColorField("Secondary Color",m.GetColor("_HairSecondaryColor"));
+                float secondary = EditorGUILayout.Slider("Secondary Strength",m.GetFloat("_HairSecondary"),0,1);
+                float offset = EditorGUILayout.Slider("Secondary Offset",m.GetFloat("_HairSecondaryOffset"),-0.8f,0.8f);
+                EditorGUILayout.LabelField("2   Flow Map (Optional)", EditorStyles.boldLabel);
+                EditorGUILayout.HelpBox("Paint strand direction in UV space. Red controls U and green controls V. Use (0.5, 1) for up, (1, 0.5) for right and (0.5, 0.5) for the local direction. Import as Default with sRGB off.", MessageType.None);
+                var previous = m.GetTexture("_HairFlow") as Texture2D;
+                var flow = (Texture2D)EditorGUILayout.ObjectField("Flow Map (RG)",previous,typeof(Texture2D),false);
+                if (GUILayout.Button("Create and Assign Wavy Flow Sample"))
+                {
+                    string path = EditorUtility.SaveFilePanelInProject("Save Hair Flow Map","HairFlow","asset","Save a reusable linear texture.");
+                    if (!string.IsNullOrEmpty(path))
+                    {
+                        flow = CreateFlowSample();
+                        AssetDatabase.CreateAsset(flow,AssetDatabase.GenerateUniqueAssetPath(path));
+                        createdFlow = true;
+                    }
+                }
+                float influence = flow != previous ? (flow ? 1 : 0) : m.GetFloat("_HairFlowStrength");
+                if (flow)
+                {
+                    if (flow.isDataSRGB) EditorGUILayout.HelpBox("Disable sRGB in the texture import settings to avoid incorrect strand directions.",MessageType.Warning);
+                    influence = EditorGUILayout.Slider("Flow Influence",influence,0,1);
+                    EditorGUILayout.HelpBox("Set to 1 for painted directions or 0 to compare with the local axis. Flow affects both strand bands, not the ring.",MessageType.None);
+                }
+                EditorGUILayout.LabelField("3   Ring Highlight", EditorStyles.boldLabel);
+                EditorGUILayout.HelpBox("No texture needed. Try Ring Strength 0.45. Raise Ring Height toward the crown. To see only the ring, set Highlight Strength to 0.",MessageType.None);
+                float ring = EditorGUILayout.Slider("Ring Strength",m.GetFloat("_HairRing"),0,2);
+                var ringColor = EditorGUILayout.ColorField("Ring Color",m.GetColor("_HairRingColor"));
+                float height = EditorGUILayout.Slider("Ring Height",m.GetFloat("_HairRingHeight"),-1,1);
+                float ringWidth = EditorGUILayout.Slider("Ring Width",m.GetFloat("_HairRingWidth"),0.01f,0.4f);
+                float ringSoftness = EditorGUILayout.Slider("Ring Softness",m.GetFloat("_HairRingSoftness"),0.001f,0.25f);
+                float follow = EditorGUILayout.Slider(new GUIContent("Ring Motion","How much the light and camera move the ring. Zero locks its height."),m.GetFloat("_HairRingFollow"),0,1);
+                EditorGUILayout.LabelField("4   Shared Highlight Mask", EditorStyles.boldLabel);
+                EditorGUILayout.HelpBox("Optional. White shows all three highlights and black hides them. Use the red channel with sRGB off. Both maps follow the base texture UVs.",MessageType.None);
+                var mask = (Texture2D)EditorGUILayout.ObjectField("Highlight Mask (R)",m.GetTexture("_HairMask"),typeof(Texture2D),false);
+                if (!EditorGUI.EndChangeCheck() && !createdFlow) return;
+                Undo.RecordObject(m,"Edit hair shading");
+                m.SetTexture("_HairFlow",flow);
+                m.SetFloat("_HairFlowStrength",influence);
+                m.SetFloat("_HairRing",ring);
+                m.SetColor("_HairRingColor",ringColor);
+                m.SetFloat("_HairRingHeight",height);
+                m.SetFloat("_HairRingWidth",ringWidth);
+                m.SetFloat("_HairRingSoftness",ringSoftness);
+                m.SetFloat("_HairRingFollow",follow);
+                m.SetFloat("_HairEnabled",enabled ? 1 : 0);
+                m.SetVector("_HairDirection",axis);
+                m.SetColor("_HairColor",color);
+                m.SetFloat("_HairStrength",strength);
+                m.SetFloat("_HairWidth",width);
+                m.SetFloat("_HairSoftness",softness);
+                m.SetFloat("_HairPosition",position);
+                m.SetFloat("_HairBreakup",breakup);
+                m.SetTexture("_HairMask",mask);
+                m.SetColor("_HairSecondaryColor",second);
+                m.SetFloat("_HairSecondary",secondary);
+                m.SetFloat("_HairSecondaryOffset",offset);
+                EditorUtility.SetDirty(m);
+                SceneView.RepaintAll();
+            }
         }
 
         void DrawMaterials()
@@ -241,6 +343,7 @@ namespace VRL.Stylized
             if (inspected.GetFloat("_Style") < 0.5f) ToonRamp.Draw(inspected);
             faceSdf.Draw(inspected, Renderers());
             ToonMatCap.Draw(inspected);
+            DrawHair(inspected);
             EditorGUILayout.LabelField("Style presets (preserve base texture and alpha)", EditorStyles.boldLabel);
             preset = (StylizedPreset)EditorGUILayout.ObjectField("Preset", preset, typeof(StylizedPreset), false);
             if (GUILayout.Button("Save current material as new preset"))

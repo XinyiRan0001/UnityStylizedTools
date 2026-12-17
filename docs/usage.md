@@ -98,3 +98,24 @@ Width is estimated from screen derivatives. Subpixel widths reduce opacity. Abru
 Auto uses clean lighting outside the face region when Clean Face Lighting is on and both socket regions are configured. Match Face forces this on the current material, including separate skin materials. Original keeps standard lighting. The selected material provides the palette, ramp, face shadow strength and boundary settings. Separate materials do not automatically copy colors from another asset.
 
 Light threshold positions the boundary on the body. Body Shadow Softness adjusts its transition independently of the face SDF. Matched surfaces use the main light direction and interpolated normals, excluding cast shadows, additional lights, MatCap and rim highlights. The inner outline pass remains independent. The body mode and softness are material-specific.
+
+## Hair Shading
+
+In Tools > VRL > Stylized Model, select a hair material under Material to edit. Expand **Hair Shading** and turn on **Enable Hair Shading**. Rotate the main directional light and orbit the Scene view. The band replaces standard specular highlights and responds to the main light, its shadows and the camera. MatCap remains independent. Reduce MatCap intensity if the hair looks too bright.
+
+Start with local strand direction (0, 1, 0), strength 0.55, width 0.11 and softness 0.035. The direction is projected onto the surface and fades where it is parallel to the normal. This approximation requires no mesh tangents and does not follow individual animated strands. Highlight Position slides the band. Set Highlight Breakup to zero for a continuous band or increase it for UV-based variation. A linear red-channel mask uses the base map UVs. White allows highlights and black removes them. Secondary Strength zero hides the narrower band.
+
+Presets saved from enabled hair materials transfer highlight colors and band parameters to other enabled hair materials. Enable state, strand direction and mask remain local to each material.
+
+### Flow Map and Ring Highlight
+
+1. Select a hair material, enable Hair Shading and start with a nonzero local axis. Orbit the camera with the main light facing the hair.
+2. Click **Create and Assign Wavy Flow Sample** and save the suggested asset. Compare Flow Influence 0 and 1. For custom maps, use Default texture type, disable sRGB and encode UV direction as RG = 0.5 + 0.5 * direction. Right is (1, 0.5), up is (0.5, 1), and neutral gray falls back to the local axis. Flow uses mesh UVs and drives the main and secondary bands. The sample illustrates direction changes and is not fitted to a particular hairstyle.
+3. Set Ring Strength to 0.45 and Highlight Strength to zero to isolate the ring. Adjust Ring Height, Width and Softness, then restore the strand highlights. Ring Motion changes how far the band shifts with the light and camera. The ring follows surface normal angles around the local strand axis. Flat hair cards may show a patch rather than a continuous arc.
+4. Use the shared red-channel mask to remove all three highlights where needed. Hair presets include ring settings. Flow map and influence stay with the target material.
+
+### Bangs Shadow
+
+Select the whole character, choose the face material and open Face shading. Calibrate from the eye sockets first. Expand Bangs Shadow and select the material on the skinned bangs. Selecting the head alone also searches sibling meshes in the character hierarchy. Check Source meshes for hair geometry. If the mask shows eyelashes, choose the hair material and bake again. Bake and Assign Bangs Mask saves a new 512 x 512 linear mask. Baking uses the current pose and the geometry in front of the eye plane. It does not sample alpha cutouts. A custom linear mask can be assigned instead (white casts shadow). Use mipmaps for adjustable edge softness.
+
+Rotate the main directional light to move the projection. Adjust Light Travel for the displacement and Vertical Drop to reveal the tips below the bangs. The effect fades for backlighting and is applied before socket lighting. The material retains its own mask when applying presets. Head movement follows FaceFrame. Independent strand animation and changes to the haircut require rebaking.
