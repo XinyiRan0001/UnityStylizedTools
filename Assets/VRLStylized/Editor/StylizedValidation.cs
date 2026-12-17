@@ -20,6 +20,29 @@ namespace VRL.Stylized
                 face.transform.SetParent(character.transform);
                 var frame = face.AddComponent<FaceFrame>();
                 frame.head = face.transform;
+                var marker = new GameObject("Joint_42");
+                marker.transform.SetParent(character.transform);
+                var rigid = new GameObject("Rigid",typeof(MeshFilter),typeof(MeshRenderer));
+                rigid.transform.SetParent(character.transform);
+                var other = new GameObject("Other",typeof(MeshRenderer));
+                var testMaterial = new Material(shader);
+                try
+                {
+                    var sources = BangsShadowEditor.CharacterMeshes(frame);
+                    if (!sources.Contains(rigid.GetComponent<Renderer>()) || sources.Contains(other.GetComponent<Renderer>()))
+                        throw new Exception("Static bangs source scope failed");
+                    var renderer = face.GetComponent<Renderer>();
+                    renderer.sharedMaterial = testMaterial;
+                    FaceSdfEditor.SetFrame(renderer,testMaterial,marker.transform,Vector3.left,Vector3.right,Vector3.up);
+                    if (frame.head != marker.transform || frame.forward != Vector3.forward ||
+                        !Mathf.Approximately(frame.width,5.3f) || frame.center != Vector3.zero)
+                        throw new Exception("Nonstandard head anchor calibration failed");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(other);
+                    UnityEngine.Object.DestroyImmediate(testMaterial);
+                }
                 var fringe = new GameObject("Fringe", typeof(SkinnedMeshRenderer));
                 fringe.transform.SetParent(character.transform);
                 if (!BangsShadowEditor.CharacterMeshes(frame).Contains(fringe.GetComponent<Renderer>()))
@@ -43,7 +66,19 @@ namespace VRL.Stylized
             var outline = new Material(composite);
             try
             {
+                if (outline.FindPass("SmoothNormalsHorizontal") != 12 || outline.FindPass("SmoothNormalsVertical") != 13)
+                    throw new Exception("Smooth normal pass order mismatch");
+                if (outline.FindPass("FocusHorizontal") != 10 || outline.FindPass("FocusVertical") != 11)
+                    throw new Exception("Depth of field pass order mismatch");
+                if (outline.FindPass("ContactShadow") != 9)
+                    throw new Exception("Contact shadow pass order mismatch");
+                if (outline.FindPass("GradeCopy") != 7 || outline.FindPass("StylizedGrade") != 8)
+                    throw new Exception("Color grading pass order mismatch");
+                if (outline.FindPass("BloomExtract") != 3 || outline.FindPass("BloomHorizontal") != 4 ||
+                    outline.FindPass("BloomVertical") != 5 || outline.FindPass("BloomAdd") != 6)
+                    throw new Exception("Bloom pass order mismatch");
                 if (outline.FindPass("InnerEdges") != 1) throw new Exception("Inner edge pass missing");
+                if (outline.FindPass("ScreenSpaceRim") != 2) throw new Exception("Screen rim pass missing");
                 for (int pass = 0; pass < outline.passCount; pass++) ShaderUtil.CompilePass(outline, pass, true);
                 foreach (var diagnostic in ShaderUtil.GetShaderMessages(composite))
                     if (diagnostic.severity == ShaderCompilerMessageSeverity.Error) throw new Exception(diagnostic.message);
@@ -101,6 +136,41 @@ namespace VRL.Stylized
                             throw new Exception("Unexpected hair flow encoding");
                     }
                     finally { UnityEngine.Object.DestroyImmediate(flow); }
+                    if (converted.GetFloat("_StylizedSpecular") != 0) throw new Exception("Specular must default to off");
+                    converted.SetFloat("_StylizedSpecular",1);
+                    if (converted.FindPass("ContactMask") < 0 || converted.GetFloat("_ContactReceive") != 1)
+                        throw new Exception("Contact receiver defaults missing");
+                    if (converted.FindPass("EmissionMask") < 0 || converted.GetFloat("_GlowEnabled") != 0)
+                        throw new Exception("Emission must be available and default to off");
+                    converted.SetFloat("_GlowEnabled",1);
+                    converted.SetFloat("_GlowPower",3);
+                    converted.SetFloat("_GlowContribution",0.4f);
+                    target.SetTexture("_GlowMap",Texture2D.blackTexture);
+                    if (converted.GetFloat("_ClothEnabled") != 0) throw new Exception("Cloth must default to off");
+                    converted.SetFloat("_ClothEnabled",1);
+                    if (converted.GetFloat("_PaintEnabled") != 0 || converted.GetFloat("_EditNormals") != 0)
+                        throw new Exception("Mask and normal editing must default to off");
+                    target.SetTexture("_PaintMap",Texture2D.blackTexture);
+                    target.SetTexture("_EditMask",Texture2D.grayTexture);
+                    converted.SetFloat("_ClothAngle",42);
+                    target.SetTexture("_ClothMask",Texture2D.blackTexture);
+                    converted.SetFloat("_SpecSize",0.42f);
+                    target.SetTexture("_SpecMask",Texture2D.blackTexture);
+                    preset.Capture(converted);
+                    preset.ApplyTo(target);
+                    if (target.GetTexture("_PaintMap") != Texture2D.blackTexture ||
+                        target.GetTexture("_EditMask") != Texture2D.grayTexture)
+                        throw new Exception("Material-local masks overwritten by preset");
+                    if (target.GetFloat("_ClothEnabled") != 1 || target.GetFloat("_ClothAngle") != 42 ||
+                        target.GetTexture("_ClothMask") != Texture2D.blackTexture)
+                        throw new Exception("Cloth preset or mask preservation failed");
+                    if (target.GetFloat("_GlowEnabled") != 1 || target.GetFloat("_GlowPower") != 3 ||
+                        target.GetFloat("_GlowContribution") != 0.4f || target.GetTexture("_GlowMap") != Texture2D.blackTexture)
+                        throw new Exception("Emission preset or map preservation failed");
+                    if (target.GetFloat("_StylizedSpecular") != 1 || target.GetFloat("_SpecSize") != 0.42f ||
+                        target.GetTexture("_SpecMask") != Texture2D.blackTexture)
+                        throw new Exception("Specular preset or mask preservation failed");
+                    converted.SetFloat("_StylizedSpecular",0);
                     converted.SetFloat("_HairRing",0.5f);
                     converted.SetColor("_HairRingColor",Color.blue);
                     converted.SetFloat("_HairEnabled",1);

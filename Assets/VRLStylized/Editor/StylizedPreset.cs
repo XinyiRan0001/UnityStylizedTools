@@ -8,6 +8,15 @@ namespace VRL.Stylized
     {
         public int version = 1;
         public int style;
+        public bool clothEnabled;
+        public Color clothTint = new Color(1,0.95f,0.9f,1);
+        public float clothSheen = 0.35f, clothGloss = 0.1f, clothRoughness = 0.75f, clothStretch = 0.1f, clothAngle;
+        public bool stylizedSpecular;
+        public bool emission;
+        public Color glowColor = Color.white;
+        public float glowPower = 2, glowContribution = 1;
+        public Color specTint = Color.white;
+        public float specIntensity = 0.45f, specSize = 0.22f, specFeather = 0.25f;
         public bool hasHairStyle;
         public Color hairColor, secondaryColor;
         public Color ringColor = new Color(1,0.85f,0.76f,1);
@@ -31,6 +40,22 @@ namespace VRL.Stylized
         public float threshold, softness, ambient, highlight, tightness;
         public void Capture(Material material)
         {
+            clothEnabled = material.GetFloat("_ClothEnabled") > 0.5f;
+            clothTint = material.GetColor("_ClothTint");
+            clothSheen = material.GetFloat("_ClothSheen");
+            clothGloss = material.GetFloat("_ClothGloss");
+            clothRoughness = material.GetFloat("_ClothRoughness");
+            clothStretch = material.GetFloat("_ClothStretch");
+            clothAngle = material.GetFloat("_ClothAngle");
+            stylizedSpecular = material.GetFloat("_StylizedSpecular") > 0.5f;
+            emission = material.GetFloat("_GlowEnabled") > 0.5f;
+            glowColor = material.GetColor("_GlowColor");
+            glowPower = material.GetFloat("_GlowPower");
+            glowContribution = material.GetFloat("_GlowContribution");
+            specTint = material.GetColor("_SpecTint");
+            specIntensity = material.GetFloat("_SpecIntensity");
+            specSize = material.GetFloat("_SpecSize");
+            specFeather = material.GetFloat("_SpecFeather");
             hasHairStyle = material.GetFloat("_HairEnabled") > 0.5f;
             hairColor = material.GetColor("_HairColor");
             ringColor = material.GetColor("_HairRingColor");
@@ -79,6 +104,22 @@ namespace VRL.Stylized
         {
             if (version != 1) throw new System.InvalidOperationException("Unsupported preset version");
             // A bulk style change must not turn skin and clothing into hair.
+            material.SetFloat("_ClothEnabled",clothEnabled ? 1 : 0);
+            material.SetColor("_ClothTint",clothTint);
+            material.SetFloat("_ClothSheen",clothSheen);
+            material.SetFloat("_ClothGloss",clothGloss);
+            material.SetFloat("_ClothRoughness",clothRoughness);
+            material.SetFloat("_ClothStretch",clothStretch);
+            material.SetFloat("_ClothAngle",clothAngle);
+            material.SetFloat("_StylizedSpecular", stylizedSpecular ? 1 : 0);
+            material.SetFloat("_GlowEnabled", emission ? 1 : 0);
+            material.SetColor("_GlowColor",glowColor);
+            material.SetFloat("_GlowPower",glowPower);
+            material.SetFloat("_GlowContribution",glowContribution);
+            material.SetColor("_SpecTint", specTint);
+            material.SetFloat("_SpecIntensity", specIntensity);
+            material.SetFloat("_SpecSize", specSize);
+            material.SetFloat("_SpecFeather", specFeather);
             if (hasHairStyle && material.GetFloat("_HairEnabled") > 0.5f)
             {
                 material.SetColor("_HairColor",hairColor);

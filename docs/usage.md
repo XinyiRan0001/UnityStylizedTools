@@ -2,7 +2,7 @@
 
 Target: Unity 6000.3.11f1, URP/Core 17.3. Copy `Assets/VRLStylized` into the project.
 
-Open **Tools > VRL > Stylized Model**. Click **Create Toon demo** to add a sphere, floor and directional light to the current scene, or select an imported model instance in the Hierarchy and click **Apply Toon to selected models**. This includes inactive children, MeshRenderers and SkinnedMeshRenderers. Import FBX through Unity normally; GLB requires a separate glTF importer.
+Open **Tools > VRL > Stylized Model**. The pinned header shows **Target model** and **Material to edit**. Choose **Material** for per-material foldouts and presets, **Character** for conversion, comparison and face setup, or **Rendering** for renderer-wide effects. Click **Character > Additional Tools > Create Toon demo** to add a sphere, floor and directional light to the current scene, or select an imported model instance in the Hierarchy and click **Apply Toon to selected models**. This includes inactive children, MeshRenderers and SkinnedMeshRenderers. Import FBX through Unity normally; GLB requires a separate glTF importer.
 
 The window lists the selected model's distinct Toon materials in a dropdown. It also supports selecting Toon material assets directly. Edit base texture/color, shadow tint, light threshold, band softness, ambient fill, highlights, alpha clipping and culling. Changes support Undo and affect every object sharing that material. Change light rotation/position/intensity in the scene to inspect bands, highlights and realtime shadows. Save the scene to retain assignments and original-material backup records. **Restore original materials** and Undo restore assignments; generated material assets remain available. Repeated Apply does not overwrite backup records. Source assets and animation data are not changed.
 
@@ -32,7 +32,7 @@ This editor-only diagnostic does not modify scenes, pipeline assets, graphics AP
 
 Use **Apply Graphic Toon look to selected materials** for colored shadow bands, texture color simplification and rim lighting.
 
-Click **Enable outlines in active URP renderers** once, then set **Outline width (pixels)** to 2 for a clear initial check. The custom `VRL Screen Outline` feature records visible stylized surfaces in a mask and expands their screen-space silhouette. Width/color remain per material and are included in presets. Zero-width stylized surfaces still mask their interior. Opaque scene depth prevents hidden model surfaces from contributing and rejects expansion onto nearer foreground geometry. Alpha-blended surfaces are excluded; alpha-clipped surfaces use their base texture cutoff.
+Click **Enable VRL Rendering in URP** once, then set **Outline width (pixels)** to 2 for a clear initial check. The custom `VRL Screen Outline` feature records visible stylized surfaces in a mask and expands their screen-space silhouette. Width/color remain per material and are included in presets. Zero-width stylized surfaces still mask their interior. Opaque scene depth prevents hidden model surfaces from contributing and rejects expansion onto nearer foreground geometry. Alpha-blended surfaces are excluded; alpha-clipped surfaces use their base texture cutoff.
 
 On editor reload, an enabled legacy `VRL Outline` Render Objects feature is migrated automatically: it is disabled and the new screen outline is installed. Other renderer features remain intact. Alternate Quality pipeline assets need separate setup. This implementation requires Unity 6 URP Render Graph mode. It does not use hull extrusion or stencil bit reservations. Screen-space dilation uses five rings of eight samples; cost scales with camera resolution, and subpixel widths can be unstable. It draws outer silhouettes rather than internal facial/material detail lines. Transparent foreground occlusion follows transparent rendering order.
 
@@ -72,11 +72,11 @@ An additional render pass draws visible opaque and alpha-clipped Toon normals to
 
 ## Eye socket lighting
 
-Select a character root or assign its socket material. Socket UV regions define two atlas islands by center and half size. The same shadow color and strength apply to the upper lid and a soft patch behind the pupil. Shadow line height sets a horizontal boundary in socket UV space from bottom (0) to top (1). The upper half is shaded at 0.5. Shadow Line Softness controls the transition width as a fraction of socket height. Zero keeps a hard edge. Pupil shadow size and softness control only the circular patch. Pupil shadow X and Y are offsets in units of the socket half size. Rotate the URP main directional light to update both shadows. Lid Light Influence controls tilt and height relative to the rest line. Pupil Light Influence shifts the projected patch away from the light relative to its X/Y offsets. Set both to zero for static shading. The socket islands must run from inner to outer corner in U. The shader uses the calibrated head frame when available, otherwise the material face axes. Eye gaze is not tracked. Set pupil shadow size to zero for lid shading alone, or set shadow strength to zero for a flat fill. Changes belong to the socket material and are independent of style presets.
+Choose the socket material in the header and open **Character > Eye Socket Lighting**. Leave Socket fill at zero for painted eyes. Socket UV regions define two atlas islands by center and half size. The same shadow color and strength apply to the upper lid and a soft patch behind the pupil. Shadow line height sets a horizontal boundary in socket UV space from bottom (0) to top (1). The upper half is shaded at 0.5. Shadow Line Softness controls the transition width as a fraction of socket height. Zero keeps a hard edge. Pupil shadow size and softness control only the circular patch. Pupil shadow X and Y are offsets in units of the socket half size. Rotate the URP main directional light to update both shadows. Lid Light Influence controls tilt and height relative to the rest line. Pupil Light Influence shifts the projected patch away from the light relative to its X/Y offsets. Set both to zero for static shading. The socket islands must run from inner to outer corner in U. The shader uses the calibrated head frame when available, otherwise the material face axes. Eye gaze is not tracked. Set pupil shadow size to zero for lid shading alone, or set shadow strength to zero for a flat fill. Changes belong to the socket material and are independent of style presets.
 
 ## Face SDF shading
 
-Select the character root in a neutral pose. In **Tools > VRL > Stylized Model**, choose the face material in **Material to edit**, then expand **Face shading**. For an atlas with two configured eye sockets, click **Calibrate from eye sockets** on the matching skinned renderer. This adds a FaceFrame component to the first matching renderer. It uses the Head bone if available, falling back to the root bone or renderer. Check the tracked head and adjust the component center, forward, right, width and height if needed. Calibration assumes an upright renderer with socket B to the character's right. Save the scene to retain calibration.
+Select the character root in a neutral pose. In **Tools > VRL > Stylized Model**, choose the face material in **Material to edit**, then expand **Character > Face shading** and choose **Face mesh**. For an atlas with two configured eye sockets, click **Calibrate from eye sockets** on the matching skinned renderer. Alternatively, assign Eye A and Eye B to eye bones or markers and click **Calibrate from eye anchors**. This works without eye UVs on static and skinned faces. The tool suggests Humanoid bones when available. For other rigs, choose a Head anchor and an Up reference under the same scene root. Calibration adds or updates FaceFrame on the chosen renderer. Check the tracked head and adjust the component center, forward, right, width and height if needed. The green axis of Up reference should point up. Swap the two eye markers if the projection faces backwards. Save the scene to retain calibration.
 
 Choose **Generate and assign Face SDF** to save a linear 256 x 256 texture and enable the effect. The curve runs from chin to forehead along X. Its Y value places the side-light boundary across the face. Each texel stores signed distance to the piecewise linear curve, with the lit side above 0.5. Regenerate after editing. Imported SDF textures should have sRGB disabled and brighter values on the right. Existing textures are preserved when generating a new one.
 
@@ -85,7 +85,7 @@ Rotate the main directional light in both yaw and pitch. Vertical Light Influenc
 For a dedicated face material without two configured socket regions, the fallback uses base UVs and object-local forward and right vectors. Shared or mirrored atlas UVs require the head frame. Disabling the frame on a configured two-socket atlas restores ordinary shading.
 
 **Match material shadows** defaults to on. In Toon mode, the face samples the material ramp across the SDF transition. Shadow ramp position sets the dark endpoint, Ramp boundary sets the midpoint, and the bright endpoint is the right edge. Keep the dark endpoint below the midpoint. Lower values move toward the dark end. Without a ramp the face uses the material shadow tint and cel strength. Cool/Warm uses the cool color. Turn matching off to use the independent face shadow color.
-Clean Face Lighting is on by default when Face SDF is active. Inside the calibrated face mask, the SDF alone separates the light and shadow colors. Shadow strength controls contrast. Main light color and uniform ambient fill remain, while cast shadows, MatCap, highlights, rim and additional lighting are excluded. Socket shading and screen outlines remain independent. Turn it off to restore layered lighting.
+Clean Face Lighting is on by default when Face SDF is active. Inside the calibrated face mask, the SDF alone separates the light and shadow colors. Shadow strength controls contrast. Main light color and uniform ambient fill remain, while cast shadows, MatCap, standard highlights, rim and additional lighting are excluded. Socket shading and screen outlines remain independent. Turn it off to restore layered lighting.
 
 ## Light / Shadow Boundary
 
@@ -116,6 +116,97 @@ Presets saved from enabled hair materials transfer highlight colors and band par
 
 ### Bangs Shadow
 
-Select the whole character, choose the face material and open Face shading. Calibrate from the eye sockets first. Expand Bangs Shadow and select the material on the skinned bangs. Selecting the head alone also searches sibling meshes in the character hierarchy. Check Source meshes for hair geometry. If the mask shows eyelashes, choose the hair material and bake again. Bake and Assign Bangs Mask saves a new 512 x 512 linear mask. Baking uses the current pose and the geometry in front of the eye plane. It does not sample alpha cutouts. A custom linear mask can be assigned instead (white casts shadow). Use mipmaps for adjustable edge softness.
+Select the whole character, choose the face material and open Face shading. Calibrate using eye anchors or socket UVs. Expand Bangs Shadow and choose the hair material on skinned or readable static meshes. Select the entire character root to include sibling meshes. Check Source meshes for hair geometry. If the mask shows eyelashes, choose the hair material and bake again. Bake and Assign Bangs Mask saves a new 512 x 512 linear mask. Baking uses the current pose and the geometry in front of the eye plane. It does not sample alpha cutouts. A custom linear mask can be assigned instead (white casts shadow). Use mipmaps for adjustable edge softness.
 
 Rotate the main directional light to move the projection. Adjust Light Travel for the displacement and Vertical Drop to reveal the tips below the bangs. The effect fades for backlighting and is applied before socket lighting. The material retains its own mask when applying presets. Head movement follows FaceFrame. Independent strand animation and changes to the haircut require rebaking.
+
+## Screen Space Rim Light
+
+Open Tools > VRL > Stylized Model. If the renderer controls are missing, click **Enable VRL Rendering in URP**. Enable **Screen Space Rim Light** for the renderer used by the camera. No model selection is required. Save Project to persist the renderer settings. This option defaults to off and is independent of Inner Outline and each material's Fresnel rim. Set material Rim strength to zero to compare the screen effect alone.
+
+Start with Width 3 render pixels, Intensity 0.65, Softness 0.6 and Silhouette Only on. Main Light uses the projected main light direction with the chosen HDR color. Frontal or rear lighting approaches an all-around rim. Manual uses a screen angle in degrees (0 right, 90 up). All Sides ignores light direction. Disable Silhouette Only to include overlapping Toon surfaces. Raise Depth Threshold to suppress shallow depth breaks. A threshold of 0.015 starts the fade at 1.5 percent of the center pixel's eye depth.
+
+For a visibility check, use All Sides, a vivid magenta color, Width 8, Intensity 1.74 and Silhouette Only. Toggle the checkbox while watching the outside of the hair and shoulders in Game view. Switch to Manual and compare 0 and 180 degrees. Verify the values on the active renderer after refreshing Unity.
+
+The tinted rim pass reuses the visible Toon outline mask and URP camera depth before transparents. It lights the inside of visible edges, including alpha-clipped contours. A zero outer outline width is supported. Inner Outline debug views hide the rim until Debug View returns to Final. The effect uses eight directions and four radial samples. Thin geometry, MSAA resolves and reduced render scale can affect the result. Width is measured before upscaling. No scene shadow attenuation or transparent depth is sampled.
+## Stylized Specular
+
+In Tools > VRL > Stylized Model, choose a Toon material and enable Stylized Specular above MatCap. Start with Metal on a curved surface. Rotate the main Directional Light or orbit the camera to move the highlight. Increase Size to widen it and Edge Softness to blur its boundary. Skin and Fabric give softer, weaker highlights. These buttons change tint, intensity, size and softness only.
+
+The optional red-channel mask uses the base UVs. White permits highlights and black blocks them. Style presets leave this texture on the target material. Hair Shading takes priority. Stylized Specular replaces standard highlights with one main-light highlight, including on matched skin. Disable it to restore the original per-light highlights.
+
+## Emission and Stylized Bloom
+
+Choose a Toon material in the header and open **Material > Emission**. Enable Emission, choose an HDR color and start at intensity 2. An empty map lights the entire surface. An RGB map uses the base texture UVs, with black blocking emission and white passing the full color. Emission adds visible surface color without lighting nearby geometry. Presets copy the emission settings and keep the target map.
+
+Open **Rendering** and enable **Stylized Bloom** for the camera renderer. If missing, click **Enable VRL Rendering in URP**. Use Final for the inner outline debug view. Try Threshold 0.5, Intensity 0.8, Radius 16 and Softness 0.5. Radius controls blur extent in render pixels. Softness eases the brightness cutoff. Bloom Tint colors the halo.
+
+Keep **Emission Only** on for selective glow. Bloom Contribution scales each material before the threshold. Zero preserves self-lighting without feeding the halo. With Emission Only off, the filter reads the full opaque scene and sky before transparents, including white surfaces and screen rim light. This mode ignores per-material contribution. Disable any separate Volume Bloom when comparing. Both new features default to off.
+
+## Stylized Color Grading
+
+Open **Tools > VRL > Stylized Model > Rendering**. If needed, click **Enable VRL Rendering in URP**. Enable **Stylized Color Grading** for the camera renderer. Try **Night** and toggle **Character Only** in Game view. Use **Final** in Inner Outline debug settings. Save Project to keep renderer settings.
+
+Character Only defaults to all visible opaque and alpha-clipped VRL Toon surfaces, independent of the model picker and outline width. To isolate one character, assign a dedicated Unity layer to its mesh objects and choose that layer in **Character Layers**. Other Toon props on that layer also qualify. The camera must include the layer. The background, outer ink and glow beyond the silhouette remain unchanged. With Character Only off, the effect includes the opaque scene and sky. Grading runs after VRL bloom and before transparent objects, UI overlays and subsequent URP post-processing.
+
+Neutral resets the look while keeping scope and layer choices. Anime increases contrast and saturation. Pastel softens contrast. Sunset warms the highlights. Night cools and dims the scene. Cinematic pairs cool shadows with warmer highlights. Strength blends the look with the source. Exposure uses stops. Temperature and Tint shift the white balance. The three HDR colors multiply shadows, midtones and highlights. Increase Color Balance to extend the shadow tint into brighter areas.
+
+## Stylized Lighting Controller
+
+Open **Tools > VRL > Stylized Model > Lighting**. Use **Find Scene Main Light** to prefer the active Sun Source or find the brightest enabled directional light. If none exists, create a directional key. With multiple lights, assign the intended Sun Source in the Lighting window first. Click **Add Lighting Controller** once on the key and save the scene. The controller stores its current color, intensity, shadow strength and local rotation.
+
+**Key Light** edits the actual scene light. Rotate Yaw and Elevation to move main-light shading, calibrated face and bangs shadows, and the screen rim in Main Light mode. **Studio**, **Daylight**, **Sunset** and **Night** change the key and enable the two Toon lights. These directions use world space. Adjust Yaw for the orientation of the model. Ctrl+Z undoes the last edit.
+
+**Fill Light** adds soft diffuse color, weighted toward darker surfaces. **Rim Light** adds a directional highlight near grazing angles. The two accents use yaw offsets from the key and independent elevations. Rim Width follows surface normals. For a pixel-width silhouette, use Rendering > Screen Space Rim Light. Toon accents affect all VRL Toon surfaces, including clean face shading, before the bangs and socket layers. They do not cast extra shadows or illuminate ordinary materials.
+
+To return to the initial look, click **Restore Original Key** and turn off **Enable Fill and Rim**. Removing or disabling the controller alone leaves scene light edits intact. For a newly created key, delete the key object if you no longer need it.
+
+## Contact Shadow
+
+In **Tools > VRL > Stylized Model > Rendering**, enable **Contact Shadow** on the camera renderer. If the controls are missing, use **Enable VRL Rendering in URP**. Select Final in Inner Outline debug settings. Use an active main Directional Light at an angle. Compare a collar against the neck or a sleeve against the torso as you rotate the key in Lighting.
+
+Start with Strength 0.42, Ray Length 0.045, Depth Range 0.065, Depth Bias 0.0015 and Softness 0.8 for a human-scale model. Ray Length controls how far to trace toward the light. Depth Range rejects large separations along the view axis. Both use world units. Scale them with the model. Increase Depth Bias to reduce false shading and keep it below Depth Range. Softness fades the end of the trace. White Shadow Tint leaves the surface unchanged.
+
+**Protect Face & Sockets** excludes active Face SDF and filled socket regions from receiving contact shading. For painted eyes or other materials, set **Material > Shadows & Boundary > Contact Shadow Receive** to zero. This preserves shadow casting.
+
+This optional screen-space effect uses visible opaque and alpha-clipped VRL Toon surfaces only. It runs before outlines, bloom and grading. Off-screen, fully hidden and transparent casters are unavailable. Nearly frontal lighting produces little lateral offset. Use regular scene shadows for longer distances.
+
+## Cloth Shading
+
+Select a garment in **Material to edit**. Open **Material > Cloth Shading**, enable it, then try Cotton for a subdued broad reflection, Silk for a stretched highlight, or Velvet for stronger grazing sheen. The buttons preserve Fiber Tint, Fiber Angle and the mask. Rotate the directional key and orbit the camera to inspect folds. For a clear comparison, temporarily lower MatCap and rim intensity.
+
+Edge Sheen increases reflection near grazing angles. Surface Reflection controls the central highlight. Roughness widens both responses. Anisotropy stretches the surface highlight along the mesh UV direction. Compare Fiber Angle at 0 and 90 degrees on Silk. Missing or collapsed UVs fall back to round reflections. No tangent stream is required.
+
+Cloth uses the main light. Hair Shading takes priority. The optional Cloth Mask uses the red channel on the base UVs. White or no mask replaces standard or stylized highlights with cloth. Black retains the original response. Gray blends them. Style presets capture the cloth settings while retaining the target mask. Cloth changes shading only and does not simulate fabric motion.
+
+## Depth of Field
+
+Open **Tools > VRL > Stylized Model > Rendering > Depth of Field**. Enable VRL Rendering in URP if the renderer feature is missing. Pick a scene camera and click **Add Depth of Field to Camera**. Inspect the result in Game view. Disable other Volume depth of field overrides to avoid applying blur twice. Save the scene to keep the camera component.
+
+Pin the character root in **Target model**, then click **Focus on Character**. The tool prefers calibrated eye centers, then a Humanoid or named head bone, then the center of the selected renderers. Assign any scene transform as **Focus Target** for custom rigs. Local Offset is in target space. Depth is measured along the camera forward axis. **Lock Distance** switches to a fixed distance from the camera.
+
+Use **Preview Focus** to inspect the sharp zone in green, foreground blur in orange and background blur in blue. Turn preview off for the final image. Sharp Range is the full width of the sharp depth interval. Near and Far Transition set the distance to full blur on each side. Set Foreground Blur to zero for background-only blur. Blur Radius is in render pixels.
+
+This camera effect uses a separable depth-aware blur before URP post-processing. It relies on camera depth. Transparent objects without depth writes can inherit blur from the background. Screen-space overlay UI stays sharp. Disable the component to skip both passes.
+
+## Smooth Normal Outline
+
+In **Tools > VRL > Stylized Model > Rendering**, enable **Inner Outline** for the camera renderer. Set **Debug View** to **Normal Edges** and compare **Smooth Normal Outline** off and on. Return to **Final** to see the artwork. Try Normal Sensitivity 0.5 and inner Radius 1 pixel for the first check.
+
+The filter operates on the visible Toon normal buffer before inner edge detection. It leaves mesh data, lighting normals, outer silhouettes and depth edges untouched. No readable mesh, spare UV channel or baking is required. The setting is renderer-wide. A UV seam with continuous normals needs no smoothing.
+
+Start with Strength 1, Smooth Radius 3 render pixels, Max Angle 65 degrees and Depth Limit 0.015. Raise the radius for thicker inner lines. Lower Max Angle to retain sharp creases or raise it to smooth larger splits. Depth Limit is a fraction of eye depth. Lower it to avoid smoothing between overlapping parts. Nearby surfaces at similar depths and angles may still blend, and the result depends on screen scale.
+
+## Shadow Mask and Normal Editing
+
+Choose a Toon material in **Material to edit**. Under **Material**, use **Material Preview** to view the signed shadow adjustment, world-space edited normals or the normal mask. Return to **Final** before saving or switching materials. The preview is a material setting and can be affected by camera effects.
+
+Both tools use the red channel on the base UVs. Assign a texture with sRGB off or click **Create and Assign Linear PNG** to create a new 1024 x 1024 uncompressed linear mask. Paint it in an external image editor and save over the PNG to refresh it in Unity. Mirrored or overlapping UVs share the same painted values. Style presets leave these model-specific settings and maps intact.
+
+### Shadow Mask
+
+Darken and Lift start with a white mask. Paint black to push the main-light shading toward shadow or light respectively. Both starts at 50 percent gray (128). Paint darker to add shadow or lighter to lift it. Invert swaps the inputs. Strength scales the adjustment. The Shadow Mask preview shows unchanged areas in gray. The adjustment works with Toon ramps, Match Face and Face SDF. Emission, socket lighting, bangs and contact shadows are separate layers.
+
+### Normal Editing
+
+Direction blends toward a local vector. Ellipsoid derives a smooth normal field from the local center and radii. Cylinder uses a local center and axis. Use **Fit to Mesh Bounds** to initialize a shape from a renderer, then refine its center and radii. For shared materials the same parameters apply to each mesh in its local coordinates. These shapes follow renderer space rather than individual bones. A white or empty mask applies the edit and black protects original normals. Start with Normal Blend 0.3 and rotate the main light. Clean Face SDF retains its independent shadow boundary. Editing affects surface shading and leaves mesh assets, animation and outline normals untouched.

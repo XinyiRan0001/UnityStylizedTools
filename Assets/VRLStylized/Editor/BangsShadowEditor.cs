@@ -19,26 +19,26 @@ namespace VRL.Stylized
             Transform root = animator ? animator.transform : prefab ? prefab.transform : frame.transform;
             // Mesh and bone hierarchies are often siblings in imported characters.
             while (root.parent && frame.head && !frame.head.IsChildOf(root)) root = root.parent;
-            if (root == frame.transform && !animator && !prefab && root.parent) root = root.parent;
-            return new List<Renderer>(root.GetComponentsInChildren<SkinnedMeshRenderer>(true));
+
+            return new List<Renderer>(root.GetComponentsInChildren<Renderer>(true)).FindAll(r => r is MeshRenderer || r is SkinnedMeshRenderer);
         }
 
         static bool IsHair(Material m) => m && m.HasProperty("_HairEnabled") && m.GetFloat("_HairEnabled") > 0.5f;
 
-        internal void Draw(Material face, FaceFrame frame)
+        internal void Draw(Material face, FaceFrame frame, List<Renderer> renderers)
         {
             expanded = EditorGUILayout.Foldout(expanded, "Bangs Shadow", true);
             if (!expanded) return;
             if (!frame)
             {
-                EditorGUILayout.HelpBox("Select the character root and its face material. Calibrate from eye sockets above to attach a head frame.",MessageType.Info);
+                EditorGUILayout.HelpBox("Select the character root and its face material. Calibrate from eye anchors or sockets above to attach a head frame.",MessageType.Info);
                 return;
             }
-            var renderers = CharacterMeshes(frame);
+            if (renderers.Count == 1 && renderers[0].gameObject == frame.gameObject) renderers = CharacterMeshes(frame);
             EditorGUILayout.HelpBox("Choose the hair mesh material, not the eyelash slot on the head. Bake in a neutral pose. Changing the source does not update an existing mask until you bake again.",MessageType.Info);
             var choices = new List<Material>();
             foreach (var renderer in renderers)
-                if (renderer is SkinnedMeshRenderer)
+                if (renderer is SkinnedMeshRenderer || renderer is MeshRenderer)
                     foreach (var m in renderer.sharedMaterials)
                         if (m && m != face && !choices.Contains(m)) choices.Add(m);
             if (activeFrame != frame || (hair && !choices.Contains(hair)))
@@ -46,7 +46,13 @@ namespace VRL.Stylized
                 activeFrame = frame;
                 hair = choices.Find(IsHair);
             }
-            var names = choices.ConvertAll(m => IsHair(m) ? m.name + " (Hair Shading)" : m.name);
+            var names = new List<string>();
+            foreach (var m in choices)
+            {
+                var mesh = renderers.Find(r => System.Array.IndexOf(r.sharedMaterials,m) >= 0);
+                names.Add(($"{names.Count+1}. {m.name} - {mesh.name}" + (IsHair(m) ? " (Hair Shading)" : "")).Replace('/', '-'));
+            }
+            if (choices.Count == 0) EditorGUILayout.HelpBox("Choose the full character root as Target model to include separate hair meshes.", MessageType.Info);
             names.Insert(0,"Select hair material...");
             int index = EditorGUILayout.Popup("Bangs material", choices.IndexOf(hair)+1,names.ToArray());
             hair = index > 0 ? choices[index-1] : null;
@@ -110,19 +116,33 @@ namespace VRL.Stylized
             float height = frame.height * head.TransformVector(head.InverseTransformDirection(up)).magnitude;
             if (width <= 0 || height <= 0) return null;
             var pixels = new byte[Size*Size];
-            var mesh = new Mesh();
+            var baked = new Mesh();
             try
             {
                 foreach (var renderer in renderers)
                 {
-                    if (!(renderer is SkinnedMeshRenderer skin) || !skin.sharedMesh) continue;
-                    var slots = skin.sharedMaterials;
+                    var slots = renderer.sharedMaterials;
                     if (System.Array.IndexOf(slots,source) < 0) continue;
-                    skin.BakeMesh(mesh,false);
+                    Mesh mesh;
+                    if (renderer is SkinnedMeshRenderer skin && skin.sharedMesh)
+                    {
+                        skin.BakeMesh(baked,false);
+                        mesh = baked;
+                    }
+                    else
+                    {
+                        mesh = renderer.GetComponent<MeshFilter>()?.sharedMesh;
+                        if (!mesh) continue;
+                        if (!mesh.isReadable)
+                        {
+                            EditorUtility.DisplayDialog("Bangs Shadow","Enable Read/Write on the hair mesh importer before baking " + renderer.name,"OK");
+                            return null;
+                        }
+                    }
                     var points = mesh.vertices;
                     for (int i=0; i<points.Length; i++)
                     {
-                        Vector3 d = skin.transform.TransformPoint(points[i]) - origin;
+                        Vector3 d = renderer.transform.TransformPoint(points[i]) - origin;
                         points[i] = new Vector3((Vector3.Dot(d,r)/width+0.5f)*Size,
                             (Vector3.Dot(d,up)/height+0.5f)*Size,Vector3.Dot(d,f)/width);
                     }
@@ -135,7 +155,7 @@ namespace VRL.Stylized
                     }
                 }
             }
-            finally { Object.DestroyImmediate(mesh); }
+            finally { Object.DestroyImmediate(baked); }
             if (System.Array.IndexOf(pixels,(byte)255) < 0) return null;
             var texture = new Texture2D(Size,Size,TextureFormat.R8,true,true)
                 { name = "Bangs Mask", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear };

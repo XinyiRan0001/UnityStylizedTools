@@ -10,9 +10,8 @@ namespace VRL.Stylized
     public sealed class StylizedModelWindow : EditorWindow
     {
         const string Folder = "Assets/VRLStylized/Generated";
-        string message = "Select a model in the Hierarchy, then apply Toon materials.";
-        Material inspected;
-        [SerializeField] Material socketTarget;
+        string message = "";
+        [SerializeField] Material inspected;
         bool socketDetails;
         bool hairExpanded;
         [SerializeField] GameObject targetModel;
@@ -20,53 +19,374 @@ namespace VRL.Stylized
         [SerializeField] FaceSdfEditor faceSdf = new FaceSdfEditor();
         [MenuItem("Tools/VRL/Stylized Model")]
         static void Open() => GetWindow<StylizedModelWindow>("VRL Stylized Model");
-        void OnSelectionChange() { if (!targetModel) socketTarget = null; Repaint(); }
-        Vector2 scroll;
-        void OnGUI()
+        [SerializeField] int page;
+        [SerializeField] bool basic = true, shadows, paintPanel, normalsPanel, emissionPanel, specPanel, clothPanel, capPanel, rimPanel, outlinePanel, presets, eyes, extras;
+        readonly Vector2[] scroll = new Vector2[4];
+        static readonly string[] Pages = { "Material", "Character", "Rendering", "Lighting" };
+
+        static bool Section(ref bool open, string label)
         {
-            scroll = EditorGUILayout.BeginScrollView(scroll);
-            DrawTarget();
-            EditorGUILayout.HelpBox("Select an imported model in the Hierarchy. Base texture, tint, UV tiling and alpha clipping are preserved. Normal maps, metallic maps and transparent materials are not converted in this version.", MessageType.Info);
-            if (GUILayout.Button("Enable outlines in active URP renderers"))
-                message = OutlineSetup.Install();
-            OutlineSetup.DrawInnerSettings();
-            if (GUILayout.Button("Enable animation-driven outlines on selected models")) EnableDynamicOutlines();
-            if (GUILayout.Button("Create Toon demo (sphere + light)")) CreateDemo();
-            using (new EditorGUI.DisabledScope(Renderers().Count == 0))
-            {
-                if (GUILayout.Button("Apply Toon to selected models")) Apply();
-                EditorGUILayout.LabelField("Compare model (keep settings)", EditorStyles.boldLabel);
-                EditorGUILayout.BeginHorizontal();
-                if (GUILayout.Button("Original")) Compare(true);
-                if (GUILayout.Button("Toon")) SwitchStyle(0);
-                if (GUILayout.Button("Cool / Warm")) SwitchStyle(1);
-                EditorGUILayout.EndHorizontal();
-                if (GUILayout.Button("Restore originals and end comparison")) Restore();
-            }
-            EditorGUILayout.HelpBox(message, MessageType.None);
-            DrawMaterials();
-            EditorGUILayout.EndScrollView();
-        }
-        static bool HasSockets(Material m)
-        {
-            if (!m || !IsToon(m) || !m.HasProperty("_SocketAreaB")) return false;
-            var a = m.GetVector("_SocketArea");
-            var b = m.GetVector("_SocketAreaB");
-            return a.z > 0 && a.w > 0 && b.z > 0 && b.w > 0;
+            EditorGUILayout.Space(3);
+            open = EditorGUILayout.Foldout(open, label, true, EditorStyles.foldoutHeader);
+            return open;
         }
 
-        void DrawSocketColors(List<Material> materials)
+        void OnSelectionChange()
         {
-            EditorGUILayout.LabelField("Eye socket lighting", EditorStyles.boldLabel);
-            if (!socketTarget) socketTarget = materials.Find(HasSockets);
-            var chosen = (Material)EditorGUILayout.ObjectField("Socket material", socketTarget, typeof(Material), false);
-            if (!chosen || IsToon(chosen)) socketTarget = chosen;
-            var target = socketTarget;
-            if (!target)
+            if (!targetModel) ResetContext();
+            Repaint();
+        }
+        void ResetContext()
+        {
+            inspected = null;
+            message = "";
+            socketDetails = false;
+            System.Array.Clear(scroll,0,scroll.Length);
+        }
+
+        void OnGUI()
+        {
+            DrawTarget();
+            var materials = SelectedToonMaterials();
+            if (materials.Count > 0)
             {
-                EditorGUILayout.HelpBox("Select the character root or assign a material with both eye sockets configured.", MessageType.Info);
+                var labels = materials.ConvertAll(m => m.name);
+                var meshes = Renderers();
+                for (int i=0; i<materials.Count; i++)
+                {
+                    var m = materials[i];
+                    var r = meshes.Find(x => System.Array.IndexOf(x.sharedMaterials,m) >= 0);
+                    labels[i] = ($"{i+1}. {m.name}" + (r ? "  -  " + r.name : "")).Replace('/', '-');
+                }
+                int slot = EditorGUILayout.Popup("Material to edit", Mathf.Max(0, materials.IndexOf(inspected)), labels.ToArray());
+                if (inspected && inspected != materials[slot]) ResetContext();
+                inspected = materials[slot];
+            }
+            else
+            {
+                inspected = null;
+                EditorGUILayout.LabelField("Material to edit", "No Toon materials");
+            }
+            page = GUILayout.Toolbar(page, Pages);
+            scroll[page] = EditorGUILayout.BeginScrollView(scroll[page]);
+            if (!string.IsNullOrEmpty(message)) EditorGUILayout.HelpBox(message,MessageType.None);
+            if (page == 3) DrawLighting();
+            else if (page == 2)
+            {
+                EditorGUILayout.HelpBox("These controls affect all characters on the active URP renderer.",MessageType.Info);
+                if (GUILayout.Button("Enable VRL Rendering in URP"))
+                    message = OutlineSetup.Install();
+                DrawDepthOfField();
+                OutlineSetup.DrawInnerSettings();
+            }
+            else if (page == 1)
+            {
+                EditorGUILayout.LabelField("Model Setup", EditorStyles.boldLabel);
+                EditorGUILayout.HelpBox("Choose a scene root. Apply Toon once to convert opaque and cutout materials. Transparent slots are skipped. Normal and metallic maps are not transferred.",MessageType.Info);
+                using (new EditorGUI.DisabledScope(Renderers().Count == 0))
+                {
+                    if (GUILayout.Button("Apply Toon to selected models")) Apply();
+                    EditorGUILayout.LabelField("Compare model (keep settings)", EditorStyles.boldLabel);
+                    EditorGUILayout.BeginHorizontal();
+                    if (GUILayout.Button("Original")) Compare(true);
+                    if (GUILayout.Button("Toon")) SwitchStyle(0);
+                    if (GUILayout.Button("Cool / Warm")) SwitchStyle(1);
+                    EditorGUILayout.EndHorizontal();
+                    if (GUILayout.Button("Restore originals and end comparison")) Restore();
+                }
+                if (inspected)
+                {
+                    EditorGUILayout.HelpBox("Choose the face material above. Face and socket settings affect all objects using it.",MessageType.None);
+                    if (Section(ref eyes,"Eye Socket Lighting")) DrawSocketColors(inspected);
+                    faceSdf.Draw(inspected, Renderers());
+                }
+                if (Section(ref extras,"Additional Tools"))
+                {
+                    if (GUILayout.Button("Enable animation-driven outlines on selected models")) EnableDynamicOutlines();
+                    if (GUILayout.Button("Create Toon demo (sphere + light)")) CreateDemo();
+                }
+            }
+            else if (inspected) DrawMaterials(materials);
+            else
+            {
+                EditorGUILayout.HelpBox("Choose a character root and open Character to apply Toon. To edit a Toon asset directly, clear the target and select the material in Project.",MessageType.Info);
+                if (GUILayout.Button("Open Character Setup")) { page = 1; Repaint(); }
+            }
+            EditorGUILayout.EndScrollView();
+        }
+        [SerializeField] Camera focusCamera;
+        [SerializeField] bool focusOpen;
+
+        void DrawDepthOfField()
+        {
+            if (!Section(ref focusOpen,"Depth of Field")) return;
+            if (!focusCamera) focusCamera = Camera.main;
+            focusCamera = (Camera)EditorGUILayout.ObjectField("Game Camera",focusCamera,typeof(Camera),true);
+            if (!focusCamera || EditorUtility.IsPersistent(focusCamera))
+            {
+                EditorGUILayout.HelpBox("Choose a camera from the scene.",MessageType.Info);
                 return;
             }
+            EditorGUILayout.HelpBox("View the result in Game. Only this camera is affected. Enable VRL Rendering above and turn off any Volume Depth of Field to avoid double blur.",MessageType.Info);
+            var focus = focusCamera.GetComponent<StylizedDepthOfField>();
+            if (!focus)
+            {
+                if (GUILayout.Button("Add Depth of Field to Camera"))
+                {
+                    focus = Undo.AddComponent<StylizedDepthOfField>(focusCamera.gameObject);
+                    FocusCharacter(focus);
+                }
+                return;
+            }
+            bool active = EditorGUILayout.Toggle("Enable Depth of Field",focus.enabled);
+            if (active != focus.enabled)
+            {
+                Undo.RecordObject(focus,"Toggle Depth of Field");
+                focus.enabled = active;
+                Mark(focus);
+                EditorApplication.QueuePlayerLoopUpdate();
+            }
+            if (!active) return;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Focus on Character")) FocusCharacter(focus);
+                if (GUILayout.Button("Lock Distance"))
+                {
+                    Undo.RecordObject(focus,"Lock focus distance");
+                    focus.focusDistance = focus.Distance;
+                    focus.focusTarget = null;
+                    focus.localOffset = Vector3.zero;
+                    Mark(focus);
+                    EditorApplication.QueuePlayerLoopUpdate();
+                }
+            }
+            using var data = new SerializedObject(focus);
+            var target = data.FindProperty("focusTarget");
+            EditorGUILayout.PropertyField(target);
+            if (target.objectReferenceValue)
+            {
+                EditorGUILayout.PropertyField(data.FindProperty("localOffset"));
+                EditorGUILayout.LabelField("Focus depth",focus.Distance.ToString("0.###") + " units");
+                if (focus.TargetDepth <= 0) EditorGUILayout.HelpBox("Target is behind the camera. Using the saved distance.",MessageType.Warning);
+            }
+            else EditorGUILayout.PropertyField(data.FindProperty("focusDistance"));
+            EditorGUILayout.PropertyField(data.FindProperty("previewFocus"),new GUIContent("Preview Focus"));
+            EditorGUILayout.HelpBox("Green stays sharp. Orange shows foreground blur and blue shows background blur. Turn Preview Focus off for the final picture.",MessageType.None);
+            EditorGUILayout.PropertyField(data.FindProperty("focusRange"),new GUIContent("Sharp Range","Full depth of the sharp region centered on the target."));
+            EditorGUILayout.PropertyField(data.FindProperty("nearTransition"));
+            EditorGUILayout.PropertyField(data.FindProperty("farTransition"));
+            EditorGUILayout.PropertyField(data.FindProperty("foreground"),new GUIContent("Foreground Blur"));
+            EditorGUILayout.PropertyField(data.FindProperty("radius"),new GUIContent("Blur Radius (px)"));
+            EditorGUILayout.HelpBox("Shorter transitions increase blur closer to the subject. Set Foreground Blur to zero for background only. Distances use world units.",MessageType.None);
+            if (data.ApplyModifiedProperties()) EditorApplication.QueuePlayerLoopUpdate();
+        }
+
+        void FocusCharacter(StylizedDepthOfField focus)
+        {
+            var meshes = Renderers();
+            if (meshes.Count == 0)
+            {
+                message = "Choose the character root as Target model or assign a Focus Target directly.";
+                return;
+            }
+            Transform anchor = null;
+            Vector3 offset = Vector3.zero;
+            foreach (var mesh in meshes)
+            {
+                var frame = mesh.GetComponent<FaceFrame>();
+                if (!frame || !frame.head || !frame.isActiveAndEnabled) continue;
+                anchor = frame.head;
+                offset = frame.center;
+                break;
+            }
+            if (!anchor)
+                foreach (var mesh in meshes)
+                {
+                    if (!(mesh is SkinnedMeshRenderer)) continue;
+                    anchor = FaceSdfEditor.FindHead(mesh);
+                    if (anchor) break;
+                }
+            if (!anchor)
+            {
+                var bounds = meshes[0].bounds;
+                foreach (var mesh in meshes) bounds.Encapsulate(mesh.bounds);
+                anchor = targetModel ? targetModel.transform : meshes[0].transform;
+                offset = anchor.InverseTransformPoint(bounds.center);
+            }
+            if (anchor.gameObject.scene != focus.gameObject.scene)
+            {
+                message = "Choose a focus target in the camera scene.";
+                return;
+            }
+            Undo.RecordObject(focus,"Focus on character");
+            focus.focusTarget = anchor;
+            focus.localOffset = offset;
+            focus.focusDistance = focus.Distance;
+            Mark(focus);
+            message = "Tracking " + anchor.name + ". Use Preview Focus in Game to check the sharp area.";
+            EditorApplication.QueuePlayerLoopUpdate();
+        }
+
+        [SerializeField] Light lightingKey;
+
+        static Light FindKey()
+        {
+            if (RenderSettings.sun && RenderSettings.sun.isActiveAndEnabled && RenderSettings.sun.type == LightType.Directional)
+                return RenderSettings.sun;
+            Light best = null;
+            foreach (var candidate in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
+                if (candidate.isActiveAndEnabled && candidate.type == LightType.Directional &&
+                    (!best || candidate.intensity > best.intensity)) best = candidate;
+            return best;
+        }
+
+        void DrawLighting()
+        {
+            EditorGUILayout.LabelField("Stylized Lighting Controller",EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox("The key is a scene Directional Light. Fill and rim affect all VRL Toon surfaces. Pin a model above if you want to keep its material selection.",MessageType.Info);
+            if (!lightingKey) lightingKey = FindKey();
+            lightingKey = (Light)EditorGUILayout.ObjectField("Key Light",lightingKey,typeof(Light),true);
+            if (GUILayout.Button("Find Scene Main Light")) lightingKey = FindKey();
+            var key = lightingKey;
+            if (!key)
+            {
+                if (GUILayout.Button("Create Directional Key Light"))
+                {
+                    var go = new GameObject("VRL Key Light",typeof(Light));
+                    lightingKey = go.GetComponent<Light>();
+                    lightingKey.type = LightType.Directional;
+                    lightingKey.shadows = LightShadows.Soft;
+                    go.transform.rotation = Quaternion.Euler(35,-35,0);
+                    Undo.RegisterCreatedObjectUndo(go,"Create VRL Key Light");
+                }
+                return;
+            }
+            if (EditorUtility.IsPersistent(key) || !key.isActiveAndEnabled || key.type != LightType.Directional)
+            {
+                EditorGUILayout.HelpBox("Choose an enabled Directional Light in the scene.",MessageType.Warning);
+                return;
+            }
+            if (key != FindKey())
+            {
+                EditorGUILayout.HelpBox("Choose Find Scene Main Light or set this light as the Sun Source in Window > Rendering > Lighting > Environment.",MessageType.Warning);
+                return;
+            }
+            var rig = key.GetComponent<StylizedLightingController>();
+            if (!rig)
+            {
+                EditorGUILayout.HelpBox("Adding the controller stores the current key settings and enables Toon fill and rim. It leaves the key unchanged.",MessageType.Info);
+                if (GUILayout.Button("Add Lighting Controller"))
+                {
+                    rig = Undo.AddComponent<StylizedLightingController>(key.gameObject);
+                    Undo.RecordObject(rig,"Capture original key");
+                    rig.CaptureKey();
+                    Mark(rig);
+                    SceneView.RepaintAll();
+                }
+                return;
+            }
+            bool enabled = EditorGUILayout.Toggle("Enable Fill and Rim",rig.enabled);
+            if (enabled != rig.enabled)
+            {
+                Undo.RecordObject(rig,"Toggle Toon lights");
+                rig.enabled = enabled;
+                Mark(rig);
+                SceneView.RepaintAll();
+            }
+            EditorGUILayout.HelpBox("Presets change the scene key and both Toon lights. Use Ctrl+Z to undo. With several directional lights, set Sun Source to keep this key active.",MessageType.None);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Studio")) ApplyLighting(rig,0);
+                if (GUILayout.Button("Daylight")) ApplyLighting(rig,1);
+                if (GUILayout.Button("Sunset")) ApplyLighting(rig,2);
+                if (GUILayout.Button("Night")) ApplyLighting(rig,3);
+            }
+            EditorGUILayout.LabelField("Key Light",EditorStyles.boldLabel);
+            var rotation = key.transform.eulerAngles;
+            EditorGUI.BeginChangeCheck();
+            var tint = EditorGUILayout.ColorField("Color",key.color);
+            float power = EditorGUILayout.FloatField("Intensity",key.intensity);
+            float shadow = key.shadowStrength;
+            if (key.shadows != LightShadows.None)
+                shadow = EditorGUILayout.Slider("Shadow Strength",shadow,0,1);
+            bool lightChanged = EditorGUI.EndChangeCheck();
+            EditorGUI.BeginChangeCheck();
+            float yaw = EditorGUILayout.Slider("Yaw",Mathf.DeltaAngle(0,rotation.y),-180,180);
+            float pitch = EditorGUILayout.Slider("Elevation",Mathf.DeltaAngle(0,rotation.x),-90,90);
+            bool turned = EditorGUI.EndChangeCheck();
+            if (lightChanged || turned)
+            {
+                Undo.RecordObjects(new UnityEngine.Object[]{key,key.transform},"Adjust scene key");
+                if (lightChanged) { key.color = tint; key.intensity = Mathf.Max(0,power); key.shadowStrength = shadow; }
+                if (turned) key.transform.rotation = Quaternion.Euler(pitch,yaw,rotation.z);
+                Mark(key); Mark(key.transform);
+                SceneView.RepaintAll();
+            }
+            if (rig.hasOriginal && GUILayout.Button("Restore Original Key"))
+            {
+                Undo.RecordObjects(new UnityEngine.Object[]{key,key.transform},"Restore key");
+                rig.RestoreKey();
+                Mark(key); Mark(key.transform);
+                SceneView.RepaintAll();
+            }
+            EditorGUILayout.HelpBox("Yaw offsets follow the key. Elevation is measured from the horizon. Rim width follows surface normals. For pixel width use Rendering > Screen Space Rim Light.",MessageType.None);
+            using (new EditorGUI.DisabledScope(!rig.enabled))
+            using (var data = new SerializedObject(rig))
+            {
+                DrawAccent(data,"fill","Fill Light");
+                DrawAccent(data,"rim","Rim Light");
+                if (data.ApplyModifiedProperties()) SceneView.RepaintAll();
+            }
+        }
+
+        static void DrawAccent(SerializedObject data,string prefix,string title)
+        {
+            var active = data.FindProperty(prefix+"Enabled");
+            EditorGUILayout.PropertyField(active,new GUIContent(title));
+            if (!active.boolValue) return;
+            using (new EditorGUI.IndentLevelScope())
+            {
+                EditorGUILayout.PropertyField(data.FindProperty(prefix+"Color"),new GUIContent("Color"));
+                EditorGUILayout.PropertyField(data.FindProperty(prefix+"Intensity"),new GUIContent("Intensity"));
+                EditorGUILayout.PropertyField(data.FindProperty(prefix+"Yaw"),new GUIContent("Yaw Offset"));
+                EditorGUILayout.PropertyField(data.FindProperty(prefix+"Elevation"),new GUIContent("Elevation"));
+                if (prefix == "rim")
+                {
+                    EditorGUILayout.PropertyField(data.FindProperty("rimWidth"),new GUIContent("Width"));
+                    EditorGUILayout.PropertyField(data.FindProperty("rimSoftness"),new GUIContent("Softness"));
+                }
+            }
+        }
+
+        static void ApplyLighting(StylizedLightingController rig,int preset)
+        {
+            var key = rig.GetComponent<Light>();
+            Undo.RecordObjects(new UnityEngine.Object[]{rig,key,key.transform},"Apply lighting preset");
+            rig.enabled = rig.fillEnabled = rig.rimEnabled = true;
+            rig.fillYaw = 70; rig.rimYaw = -105;
+            rig.fillElevation = 12; rig.rimElevation = 25;
+            rig.rimWidth = 0.32f; rig.rimSoftness = 0.5f;
+            void Set(float pitch,float yaw,Color main,float intensity,Color fill,float bounce,Color rim,float edge)
+            {
+                key.transform.rotation = Quaternion.Euler(pitch,yaw,0);
+                key.color = main; key.intensity = intensity;
+                rig.fillColor = fill; rig.fillIntensity = bounce;
+                rig.rimColor = rim; rig.rimIntensity = edge;
+            }
+            switch (preset)
+            {
+                case 1: Set(52,-28,new Color(1,.97f,.9f),1.25f,new Color(.72f,.85f,1),.32f,Color.white,.48f); break;
+                case 2: Set(15,-62,new Color(1,.68f,.42f),1.4f,new Color(.66f,.55f,1),.48f,new Color(1,.52f,.28f),1.3f); break;
+                case 3: Set(32,-45,new Color(.52f,.64f,1),.65f,new Color(.52f,.42f,.9f),.22f,new Color(.35f,.78f,1),1.1f); break;
+                default: Set(32,-35,new Color(1,.94f,.9f),1,new Color(.8f,.86f,1),.28f,new Color(1,.82f,.85f),.7f); break;
+            }
+            Mark(key); Mark(key.transform); Mark(rig);
+            SceneView.RepaintAll();
+        }
+
+        void DrawSocketColors(Material target)
+        {
+            EditorGUILayout.HelpBox("Optional. Use two distinct UV regions on this material. Leave Socket fill at zero for painted eyes.",MessageType.Info);
             socketDetails = EditorGUILayout.Foldout(socketDetails, "Socket UV regions", true);
             EditorGUI.BeginChangeCheck();
             var color = EditorGUILayout.ColorField("Socket base color", target.GetColor("_SocketColor"));
@@ -138,9 +458,258 @@ namespace VRL.Stylized
             return map;
         }
 
+        static void DrawEmission(Material m)
+        {
+            EditorGUI.BeginChangeCheck();
+            bool enabled = EditorGUILayout.Toggle("Enable Emission",m.GetFloat("_GlowEnabled") > 0.5f);
+            var color = m.GetColor("_GlowColor");
+            var map = m.GetTexture("_GlowMap");
+            float power = m.GetFloat("_GlowPower"), contribution = m.GetFloat("_GlowContribution");
+            if (enabled)
+            {
+                EditorGUILayout.HelpBox("Adds color even in shadow. Use an RGB map on the base UVs. Black stays dark, white uses the full color. An empty map lights the entire material.",MessageType.Info);
+                color = EditorGUILayout.ColorField(new GUIContent("Emission Color (HDR)"),color,true,false,true);
+                power = EditorGUILayout.Slider("Emission Intensity",power,0,8);
+                map = (Texture)EditorGUILayout.ObjectField("Emission Map (RGB)",map,typeof(Texture2D),false);
+                contribution = EditorGUILayout.Slider("Bloom Contribution",contribution,0,2);
+                EditorGUILayout.HelpBox("For a halo, enable Rendering > Stylized Bloom > Emission Only. Set Contribution to zero to keep the surface bright without a halo in that mode.",MessageType.None);
+            }
+            if (!EditorGUI.EndChangeCheck()) return;
+            Undo.RecordObject(m,"Edit Emission");
+            m.SetFloat("_GlowEnabled",enabled ? 1 : 0);
+            m.SetColor("_GlowColor",color);
+            m.SetTexture("_GlowMap",map);
+            m.SetFloat("_GlowPower",power);
+            m.SetFloat("_GlowContribution",contribution);
+            EditorUtility.SetDirty(m);
+            SceneView.RepaintAll();
+        }
+
+        static Texture2D NewMask(string name,byte value)
+        {
+            string path = EditorUtility.SaveFilePanelInProject("Create linear mask",name,"png","Choose a new file for painting.");
+            if (string.IsNullOrEmpty(path)) return null;
+            path = AssetDatabase.GenerateUniqueAssetPath(path);
+            var texture = new Texture2D(1024,1024,TextureFormat.RGB24,false,true);
+            try
+            {
+                var pixels = new Color32[1024*1024];
+                Array.Fill(pixels,new Color32(value,value,value,255));
+                texture.SetPixels32(pixels);
+                texture.Apply();
+                System.IO.File.WriteAllBytes(path,texture.EncodeToPNG());
+            }
+            finally { UnityEngine.Object.DestroyImmediate(texture); }
+            AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceSynchronousImport);
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            importer.sRGBTexture = false;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        }
+
+        static Texture2D MaskField(Texture2D map,string name,byte initial)
+        {
+            map = (Texture2D)EditorGUILayout.ObjectField("Mask (R)",map,typeof(Texture2D),false);
+            if (GUILayout.Button("Create and Assign Linear PNG"))
+            {
+                var created = NewMask(name,initial);
+                if (created) { map = created; GUI.changed = true; }
+            }
+            if (map && map.isDataSRGB)
+                EditorGUILayout.HelpBox("Disable sRGB in the mask import settings for accurate values.",MessageType.Warning);
+            return map;
+        }
+
+        static void DrawShadowMask(Material m)
+        {
+            EditorGUI.BeginChangeCheck();
+            bool enabled = EditorGUILayout.Toggle("Enable Shadow Mask",m.GetFloat("_PaintEnabled") > 0.5f);
+            int mode = Mathf.RoundToInt(m.GetFloat("_PaintMode"));
+            bool invert = m.GetFloat("_PaintInvert") > 0.5f;
+            float strength = m.GetFloat("_PaintStrength");
+            var map = m.GetTexture("_PaintMap") as Texture2D;
+            if (enabled)
+            {
+                mode = EditorGUILayout.Popup("Mode",mode,new[] { "Darken", "Lift", "Both" });
+                EditorGUILayout.HelpBox(mode == 2 ? "Paint black for shadow, 50% gray to preserve lighting and white for light." :
+                    "White keeps current lighting. Paint black to " + (mode == 0 ? "add shadow." : "lift shadows."),MessageType.Info);
+                map = MaskField(map,"ShadowMask",mode == 2 ? (byte)128 : (byte)255);
+                invert = EditorGUILayout.Toggle("Invert",invert);
+                strength = EditorGUILayout.Slider("Strength",strength,0,1);
+                EditorGUILayout.HelpBox("Paint the red channel on the base UVs and save the PNG in Assets. Preview shows darkening in black, no change in gray and lift in white. Contact and bangs shadows remain separate.",MessageType.None);
+                if (!map) EditorGUILayout.HelpBox("An empty mask samples white across the material.",MessageType.Warning);
+            }
+            if (!EditorGUI.EndChangeCheck()) return;
+            Undo.RecordObject(m,"Edit Shadow Mask");
+            m.SetFloat("_PaintEnabled",enabled ? 1 : 0);
+            m.SetFloat("_PaintMode",mode);
+            m.SetFloat("_PaintInvert",invert ? 1 : 0);
+            m.SetFloat("_PaintStrength",strength);
+            m.SetTexture("_PaintMap",map);
+            EditorUtility.SetDirty(m);
+            SceneView.RepaintAll();
+        }
+
+        void DrawNormals(Material m)
+        {
+            EditorGUI.BeginChangeCheck();
+            bool active = EditorGUILayout.Toggle("Enable Normal Editing",m.GetFloat("_EditNormals") > 0.5f);
+            int shape = Mathf.RoundToInt(m.GetFloat("_EditShape"));
+            Vector3 axis = m.GetVector("_EditAxis"), center = m.GetVector("_EditCenter"), radii = m.GetVector("_EditRadii");
+            float weight = m.GetFloat("_EditWeight");
+            var mask = m.GetTexture("_EditMask") as Texture2D;
+            if (active)
+            {
+                shape = EditorGUILayout.Popup("Shape",shape,new[] { "Direction", "Ellipsoid", "Cylinder" });
+                weight = EditorGUILayout.Slider("Normal Blend",weight,0,1);
+                if (shape != 1)
+                {
+                    axis = EditorGUILayout.Vector3Field(shape == 0 ? "Local Direction" : "Cylinder Axis",axis);
+                    if (axis.sqrMagnitude < 1e-8f) EditorGUILayout.HelpBox("Enter a nonzero direction.",MessageType.Warning);
+                }
+                if (shape != 0)
+                {
+                    var sources = Renderers().FindAll(r => Array.IndexOf(r.sharedMaterials,m)>=0);
+                    if (sources.Count > 0)
+                    {
+                        int pick = EditorGUILayout.Popup("Fit to Mesh Bounds",0,GetFitLabels(sources));
+                        if (pick > 0)
+                        {
+                            var bounds = sources[pick-1].localBounds;
+                            center = bounds.center;
+                            radii = bounds.extents;
+                            GUI.changed = true;
+                        }
+                    }
+                    center = EditorGUILayout.Vector3Field("Local Center",center);
+                    if (shape == 1)
+                        radii = EditorGUILayout.Vector3Field("Local Radii",radii);
+                    radii = Vector3.Max(radii,Vector3.one*0.0001f);
+                    EditorGUILayout.HelpBox("Fit uses the entire renderer. Adjust local center for the desired region. Shapes stay in renderer space and do not follow individual bones.",MessageType.None);
+                }
+                mask = MaskField(mask,"NormalEditMask",255);
+                EditorGUILayout.HelpBox("White or empty applies the edit. Black preserves original normals. Inspect Edited Normals above. Clean Face SDF uses its own shadow boundary. Mesh data and outline normals stay unchanged.",MessageType.Info);
+            }
+            if (!EditorGUI.EndChangeCheck()) return;
+            Undo.RecordObject(m,"Edit shading normals");
+            m.SetFloat("_EditNormals",active ? 1 : 0);
+            m.SetFloat("_EditShape",shape);
+            m.SetFloat("_EditWeight",weight);
+            m.SetVector("_EditAxis",axis);
+            m.SetVector("_EditCenter",center);
+            m.SetVector("_EditRadii",radii);
+            m.SetTexture("_EditMask",mask);
+            EditorUtility.SetDirty(m);
+            SceneView.RepaintAll();
+        }
+
+        static string[] GetFitLabels(List<Renderer> sources)
+        {
+            var names = new string[sources.Count+1];
+            names[0] = "Choose a mesh...";
+            for (int i=0;i<sources.Count;i++) names[i+1] = (i+1) + ". " + sources[i].name;
+            return names;
+        }
+
+        static void DrawCloth(Material m)
+        {
+            if (m.GetFloat("_HairEnabled") > 0.5f)
+            {
+                EditorGUILayout.HelpBox("Hair Shading takes priority. Disable it below to use Cloth Shading.",MessageType.Info);
+                return;
+            }
+            EditorGUI.BeginChangeCheck();
+            bool active = EditorGUILayout.Toggle("Enable Cloth Shading",m.GetFloat("_ClothEnabled") > 0.5f);
+            Color tint = m.GetColor("_ClothTint");
+            float sheen = m.GetFloat("_ClothSheen"), gloss = m.GetFloat("_ClothGloss");
+            float rough = m.GetFloat("_ClothRoughness"), stretch = m.GetFloat("_ClothStretch");
+            float angle = m.GetFloat("_ClothAngle");
+            Texture mask = m.GetTexture("_ClothMask");
+            if (active)
+            {
+                EditorGUILayout.HelpBox("Choose a fabric, then rotate the key light or orbit the camera. Cloth replaces standard and stylized highlights inside the mask. MatCap and rim lights remain independent.",MessageType.Info);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    void Fabric(string label,float edge,float shine,float width,float elongation)
+                    {
+                        if (!GUILayout.Button(label)) return;
+                        sheen = edge; gloss = shine; rough = width; stretch = elongation;
+                        GUI.changed = true;
+                    }
+                    Fabric("Cotton",0.22f,0.065f,0.85f,0.05f);
+                    Fabric("Silk",0.32f,0.68f,0.36f,0.96f);
+                    Fabric("Velvet",0.95f,0.035f,0.95f,0);
+                }
+                tint = EditorGUILayout.ColorField("Fiber Tint",tint);
+                sheen = EditorGUILayout.Slider("Edge Sheen",sheen,0,2);
+                gloss = EditorGUILayout.Slider("Surface Reflection",gloss,0,2);
+                rough = EditorGUILayout.Slider("Roughness",rough,0,1);
+                stretch = EditorGUILayout.Slider("Anisotropy",stretch,0,1);
+                if (stretch > 0)
+                    angle = EditorGUILayout.Slider("Fiber Angle (degrees)",angle,-90,90);
+                mask = (Texture)EditorGUILayout.ObjectField("Cloth Mask (R)",mask,typeof(Texture2D),false);
+                EditorGUILayout.HelpBox("Roughness widens reflections. Anisotropy stretches them along the UVs. Try 0 and 90 degrees on Silk. White or empty applies cloth, black keeps the original shading.",MessageType.None);
+            }
+            if (!EditorGUI.EndChangeCheck()) return;
+            Undo.RecordObject(m,"Edit Cloth Shading");
+            m.SetFloat("_ClothEnabled",active ? 1 : 0);
+            m.SetColor("_ClothTint",tint);
+            m.SetFloat("_ClothSheen",sheen);
+            m.SetFloat("_ClothGloss",gloss);
+            m.SetFloat("_ClothRoughness",rough);
+            m.SetFloat("_ClothStretch",stretch);
+            m.SetFloat("_ClothAngle",angle);
+            m.SetTexture("_ClothMask",mask);
+            EditorUtility.SetDirty(m);
+            SceneView.RepaintAll();
+        }
+
+        static void DrawSpecular(Material m)
+        {
+            if (m.GetFloat("_HairEnabled") > 0.5f)
+            {
+                EditorGUILayout.HelpBox("Hair Shading takes priority. Turn it off below to use Stylized Specular.", MessageType.Info);
+                return;
+            }
+            EditorGUI.BeginChangeCheck();
+            if (m.GetFloat("_ClothEnabled") > 0.5f)
+                EditorGUILayout.HelpBox("Cloth Shading overrides these highlights in white areas of the cloth mask.",MessageType.Info);
+            bool active = EditorGUILayout.Toggle("Enable Stylized Specular", m.GetFloat("_StylizedSpecular") > 0.5f);
+            Color tint = m.GetColor("_SpecTint");
+            float strength = m.GetFloat("_SpecIntensity"), size = m.GetFloat("_SpecSize"), soft = m.GetFloat("_SpecFeather");
+            var mask = m.GetTexture("_SpecMask");
+            if (active)
+            {
+                EditorGUILayout.HelpBox("Replaces standard highlights. Try Metal on a curved surface, then rotate the main Directional Light or orbit the camera. Increase Size to widen the spot.", MessageType.Info);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button("Skin")) { tint = new Color(1,0.88f,0.84f); strength = 0.16f; size = 0.17f; soft = 0.65f; GUI.changed = true; }
+                    if (GUILayout.Button("Fabric")) { tint = new Color(0.88f,0.92f,1); strength = 0.1f; size = 0.38f; soft = 0.85f; GUI.changed = true; }
+                    if (GUILayout.Button("Metal")) { tint = Color.white; strength = 1.1f; size = 0.24f; soft = 0.08f; GUI.changed = true; }
+                }
+                tint = EditorGUILayout.ColorField("Highlight Tint", tint);
+                strength = EditorGUILayout.Slider("Intensity", strength, 0, 2);
+                size = EditorGUILayout.Slider("Size", size, 0.01f, 0.7f);
+                soft = EditorGUILayout.Slider("Edge Softness", soft, 0, 1);
+                mask = (Texture)EditorGUILayout.ObjectField("Specular Mask (R)", mask, typeof(Texture2D), false);
+                EditorGUILayout.HelpBox("Optional mask uses the base UVs. White allows highlights, black hides them. Leave empty for full coverage.", MessageType.None);
+            }
+            if (!EditorGUI.EndChangeCheck()) return;
+            Undo.RecordObject(m, "Edit Stylized Specular");
+            m.SetFloat("_StylizedSpecular",active ? 1 : 0);
+            m.SetColor("_SpecTint",tint);
+            m.SetFloat("_SpecIntensity",strength);
+            m.SetFloat("_SpecSize",size);
+            m.SetFloat("_SpecFeather",soft);
+            m.SetTexture("_SpecMask",mask);
+            EditorUtility.SetDirty(m);
+            SceneView.RepaintAll();
+        }
+
         void DrawHair(Material m)
         {
-            hairExpanded = EditorGUILayout.Foldout(hairExpanded, "Hair Shading", true);
+            Section(ref hairExpanded, "Hair Shading");
             if (!hairExpanded) return;
             EditorGUILayout.HelpBox("Select a hair material and enable shading. Rotate the main light or orbit the camera to see the highlights. Reduce MatCap intensity if the hair looks too bright.", MessageType.Info);
             EditorGUI.BeginChangeCheck();
@@ -222,22 +791,154 @@ namespace VRL.Stylized
             }
         }
 
-        void DrawMaterials()
+        void DrawMaterials(List<Material> materials)
         {
-            var materials = SelectedToonMaterials();
-            if (materials.Count == 0)
-            {
-                inspected = null; socketTarget = null;
-                EditorGUILayout.HelpBox("Select a scene model and apply Toon, or select a Toon material asset to edit its settings here.", MessageType.Info);
-                return;
-            }
-            DrawSocketColors(materials);
-            int index = Mathf.Max(0, materials.IndexOf(inspected));
-            string[] names = materials.ConvertAll(m => m.name).ToArray();
-            index = EditorGUILayout.Popup("Material to edit", index, names);
-            inspected = materials[index];
-            EditorGUILayout.ObjectField("Current material", inspected, typeof(Material), false);
             EditorGUILayout.HelpBox("Changes affect all objects sharing this material. Use Ctrl+Z to undo.", MessageType.None);
+            EditorGUI.BeginChangeCheck();
+            int preview = EditorGUILayout.Popup("Material Preview",Mathf.RoundToInt(inspected.GetFloat("_ArtPreview")),
+                new[] { "Final", "Shadow Mask", "Edited Normals", "Normal Mask" });
+            if (EditorGUI.EndChangeCheck())
+            {
+                Undo.RecordObject(inspected,"Change material preview");
+                inspected.SetFloat("_ArtPreview",preview);
+                EditorUtility.SetDirty(inspected);
+                SceneView.RepaintAll();
+            }
+            if (preview != 0)
+                EditorGUILayout.HelpBox("Preview is active on this material. Return to Final before saving or switching materials.",MessageType.Warning);
+            if (Section(ref basic, "Base Shading"))
+            {
+                EditorGUI.BeginChangeCheck();
+                var texture = (Texture)EditorGUILayout.ObjectField("Base texture", inspected.GetTexture("_BaseMap"), typeof(Texture), false);
+                var tint = EditorGUILayout.ColorField("Base color", inspected.GetColor("_BaseColor"));
+                var darkGrade = EditorGUILayout.ColorField("Final shadow tint", inspected.GetColor("_DarkGrade"));
+                var lightGrade = EditorGUILayout.ColorField("Final light tint", inspected.GetColor("_LightGrade"));
+                if (inspected.GetFloat("_RampStrength") >= 0.999f && inspected.GetFloat("_Style") < 0.5f)
+                    EditorGUILayout.HelpBox("The ramp controls the main light palette. Edit the gradient or adjust the final tints above. White preserves the original color.", MessageType.Info);
+                int style = EditorGUILayout.Popup("Material style", Mathf.RoundToInt(inspected.GetFloat("_Style")), new[] { "Toon", "Cool / Warm" });
+                var cool = inspected.GetColor("_CoolColor"); var warm = inspected.GetColor("_WarmColor");
+                if (style == 1)
+                {
+                    cool = EditorGUILayout.ColorField("Cool color (shadows)", cool);
+                    warm = EditorGUILayout.ColorField("Warm color (light)", warm);
+                }
+                EditorGUILayout.LabelField("Lighting", EditorStyles.boldLabel);
+                float ambient = EditorGUILayout.Slider("Environment fill", inspected.GetFloat("_AmbientStrength"), 0, 2);
+                float specular = inspected.GetFloat("_SpecularStrength");
+                float power = inspected.GetFloat("_SpecularPower");
+                if (inspected.GetFloat("_StylizedSpecular") < 0.5f && inspected.GetFloat("_HairEnabled") < 0.5f)
+                {
+                    specular = EditorGUILayout.Slider("Highlight strength", specular, 0, 2);
+                    power = EditorGUILayout.Slider("Highlight tightness", power, 4, 128);
+                }
+                float cel = EditorGUILayout.Slider("Cel shading strength", inspected.GetFloat("_CelStrength"),0,1);
+                float simplify = EditorGUILayout.Slider("Texture simplification", inspected.GetFloat("_TextureSimplify"),0,1);
+                float steps = EditorGUILayout.IntSlider("Color steps", Mathf.RoundToInt(inspected.GetFloat("_ColorSteps")),2,16);
+                float saturation = EditorGUILayout.Slider("Color saturation", inspected.GetFloat("_Saturation"),0,2);
+                bool alpha = EditorGUILayout.Toggle("Alpha clipping", inspected.GetFloat("_AlphaClip") > 0.5f);
+                float cutoff = inspected.GetFloat("_Cutoff");
+                if (alpha) cutoff = EditorGUILayout.Slider("Alpha cutoff", cutoff, 0, 1);
+                var cull = (CullMode)EditorGUILayout.EnumPopup("Culling", (CullMode)(int)inspected.GetFloat("_Cull"));
+                if (EditorGUI.EndChangeCheck())
+                {
+                    Undo.RecordObject(inspected, "Edit Toon material");
+                    inspected.SetFloat("_CelStrength",cel); inspected.SetFloat("_TextureSimplify",simplify);
+                    inspected.SetFloat("_ColorSteps",steps); inspected.SetFloat("_Saturation",saturation);
+                    inspected.SetFloat("_Style", style);
+                    inspected.SetColor("_CoolColor", cool); inspected.SetColor("_WarmColor", warm);
+                    inspected.SetColor("_DarkGrade", darkGrade);
+                    inspected.SetColor("_LightGrade", lightGrade);
+                    inspected.SetTexture("_BaseMap", texture);
+                    inspected.SetColor("_BaseColor", tint);
+                    inspected.SetFloat("_AmbientStrength", ambient); inspected.SetFloat("_SpecularStrength", specular);
+                    inspected.SetFloat("_SpecularPower", power); inspected.SetFloat("_AlphaClip", alpha ? 1 : 0);
+                    inspected.SetFloat("_Cutoff", cutoff); inspected.SetFloat("_Cull", (float)cull);
+                    if (alpha) inspected.EnableKeyword("_ALPHATEST_ON"); else inspected.DisableKeyword("_ALPHATEST_ON");
+                    inspected.renderQueue = (int)(alpha ? RenderQueue.AlphaTest : RenderQueue.Geometry);
+                    inspected.SetOverrideTag("RenderType", alpha ? "TransparentCutout" : "Opaque");
+                    EditorUtility.SetDirty(inspected); SceneView.RepaintAll();
+                }
+            }
+            if (Section(ref paintPanel,"Shadow Mask")) DrawShadowMask(inspected);
+            if (Section(ref normalsPanel,"Normal Editing")) DrawNormals(inspected);
+            if (Section(ref shadows, "Shadows & Boundary"))
+            {
+                EditorGUI.BeginChangeCheck();
+                var shadow = EditorGUILayout.ColorField("Shadow tint", inspected.GetColor("_ShadowTint"));
+                float threshold = EditorGUILayout.Slider("Light threshold", inspected.GetFloat("_Threshold"), -1, 1);
+                float softness = EditorGUILayout.Slider("Band softness", inspected.GetFloat("_Softness"), 0.005f, 0.5f);
+                int bodyMode = EditorGUILayout.Popup("Body Shading", Mathf.RoundToInt(inspected.GetFloat("_BodyShading")),
+                    new[] { "Auto", "Match Face", "Original" });
+                float bodySoftness = inspected.GetFloat("_BodySoftness");
+                if (bodyMode != 2)
+                {
+                    bodySoftness = EditorGUILayout.Slider("Body Shadow Softness", bodySoftness, 0.001f, 0.5f);
+                    EditorGUILayout.HelpBox("Auto matches clean face lighting on shared two-socket skin materials. Choose Match Face for separate skin materials. Matched areas skip cast shadows and MatCap.", MessageType.Info);
+                }
+                EditorGUILayout.LabelField("Light / Shadow Boundary", EditorStyles.boldLabel);
+                float lineWidth = EditorGUILayout.Slider("Line width (px)", inspected.GetFloat("_TerminatorWidth"), 0, 12);
+                var lineColor = EditorGUILayout.ColorField("Line color", inspected.GetColor("_TerminatorColor"));
+                float lineOpacity = EditorGUILayout.Slider("Line opacity", inspected.GetFloat("_TerminatorOpacity"), 0, 1);
+                float lineFeather = EditorGUILayout.Slider("Line softness", inspected.GetFloat("_TerminatorFeather"), 0, 1);
+                float contact = EditorGUILayout.Slider(new GUIContent("Contact Shadow Receive",
+                    "Enable Contact Shadow in Rendering. Zero prevents darkening on this material while preserving its cast shadow."),
+                    inspected.GetFloat("_ContactReceive"),0,1);
+                float rampEdge = inspected.GetFloat("_TerminatorRamp");
+                if (inspected.GetFloat("_Style") < 0.5f && inspected.GetFloat("_RampStrength") > 0)
+                    rampEdge = EditorGUILayout.Slider("Ramp boundary", rampEdge, 0, 1);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    Undo.RecordObject(inspected, "Edit Toon material");
+                    inspected.SetColor("_ShadowTint",shadow);
+                    inspected.SetFloat("_Threshold", threshold); inspected.SetFloat("_Softness", softness);
+                    inspected.SetFloat("_BodyShading", bodyMode);
+                    inspected.SetFloat("_BodySoftness", bodySoftness);
+                    inspected.SetFloat("_TerminatorWidth", lineWidth);
+                    inspected.SetColor("_TerminatorColor", lineColor);
+                    inspected.SetFloat("_TerminatorOpacity", lineOpacity);
+                    inspected.SetFloat("_TerminatorFeather", lineFeather);
+                    inspected.SetFloat("_TerminatorRamp", rampEdge);
+                    inspected.SetFloat("_ContactReceive",contact);
+                    EditorUtility.SetDirty(inspected); SceneView.RepaintAll();
+                }
+            }
+            if (shadows && inspected.GetFloat("_Style") < 0.5f) ToonRamp.Draw(inspected);
+            if (Section(ref emissionPanel,"Emission")) DrawEmission(inspected);
+            if (Section(ref specPanel,"Stylized Specular")) DrawSpecular(inspected);
+            if (Section(ref clothPanel,"Cloth Shading")) DrawCloth(inspected);
+            if (Section(ref capPanel,"MatCap")) ToonMatCap.Draw(inspected);
+            DrawHair(inspected);
+            if (Section(ref rimPanel, "Rim Light"))
+            {
+                EditorGUI.BeginChangeCheck();
+                float rim = EditorGUILayout.Slider("Rim strength", inspected.GetFloat("_RimStrength"),0,1);
+                var rimColor = EditorGUILayout.ColorField("Rim color", inspected.GetColor("_RimColor"));
+                float rimPower = EditorGUILayout.Slider("Rim tightness", inspected.GetFloat("_RimPower"),1,8);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    Undo.RecordObject(inspected, "Edit Toon material");
+                    inspected.SetFloat("_RimStrength",rim); inspected.SetColor("_RimColor",rimColor); inspected.SetFloat("_RimPower",rimPower);
+                    EditorUtility.SetDirty(inspected); SceneView.RepaintAll();
+                }
+            }
+            if (Section(ref outlinePanel, "Outline"))
+            {
+                EditorGUI.BeginChangeCheck();
+                float outline = EditorGUILayout.Slider("Outline width (pixels)", inspected.GetFloat("_OutlineWidth"),0,5);
+                var outlineColor = EditorGUILayout.ColorField("Outline color", inspected.GetColor("_OutlineColor"));
+                float influence = EditorGUILayout.Slider("Deformation influence",inspected.GetFloat("_DeformationInfluence"),0,1);
+                float minimumWidth = EditorGUILayout.Slider("Minimum dynamic width",inspected.GetFloat("_OutlineMinWidth"),0,5);
+                float maximumWidth = EditorGUILayout.Slider("Maximum dynamic width",inspected.GetFloat("_OutlineMaxWidth"),minimumWidth,5);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    Undo.RecordObject(inspected, "Edit Toon material");
+                    inspected.SetFloat("_DeformationInfluence",influence);
+                    inspected.SetFloat("_OutlineMinWidth",minimumWidth); inspected.SetFloat("_OutlineMaxWidth",maximumWidth);
+                    inspected.SetFloat("_OutlineWidth",outline); inspected.SetColor("_OutlineColor",outlineColor);
+                    EditorUtility.SetDirty(inspected); SceneView.RepaintAll();
+                }
+            }
+            if (!Section(ref presets,"Presets & Batch Actions")) return;
             if (GUILayout.Button("Apply Graphic Toon look to selected materials"))
             {
                 Undo.RecordObjects(materials.ToArray(), "Apply Graphic Toon look");
@@ -254,96 +955,6 @@ namespace VRL.Stylized
                 }
                 Compare(false); SceneView.RepaintAll();
             }
-            EditorGUI.BeginChangeCheck();
-            var texture = (Texture)EditorGUILayout.ObjectField("Base texture", inspected.GetTexture("_BaseMap"), typeof(Texture), false);
-            var tint = EditorGUILayout.ColorField("Base color", inspected.GetColor("_BaseColor"));
-            var darkGrade = EditorGUILayout.ColorField("Final shadow tint", inspected.GetColor("_DarkGrade"));
-            var lightGrade = EditorGUILayout.ColorField("Final light tint", inspected.GetColor("_LightGrade"));
-            if (inspected.GetFloat("_RampStrength") >= 0.999f && inspected.GetFloat("_Style") < 0.5f)
-                EditorGUILayout.HelpBox("The ramp controls the main light palette. Edit the gradient or adjust the final tints above. White preserves the original color.", MessageType.Info);
-            int style = EditorGUILayout.Popup("Material style", Mathf.RoundToInt(inspected.GetFloat("_Style")), new[] { "Toon", "Cool / Warm" });
-            var cool = inspected.GetColor("_CoolColor"); var warm = inspected.GetColor("_WarmColor");
-            if (style == 1)
-            {
-                cool = EditorGUILayout.ColorField("Cool color (shadows)", cool);
-                warm = EditorGUILayout.ColorField("Warm color (light)", warm);
-            }
-            var shadow = EditorGUILayout.ColorField("Shadow tint", inspected.GetColor("_ShadowTint"));
-            float threshold = EditorGUILayout.Slider("Light threshold", inspected.GetFloat("_Threshold"), -1, 1);
-            float softness = EditorGUILayout.Slider("Band softness", inspected.GetFloat("_Softness"), 0.005f, 0.5f);
-            int bodyMode = EditorGUILayout.Popup("Body Shading", Mathf.RoundToInt(inspected.GetFloat("_BodyShading")),
-                new[] { "Auto", "Match Face", "Original" });
-            float bodySoftness = inspected.GetFloat("_BodySoftness");
-            if (bodyMode != 2)
-            {
-                bodySoftness = EditorGUILayout.Slider("Body Shadow Softness", bodySoftness, 0.001f, 0.5f);
-                EditorGUILayout.HelpBox("Auto matches clean face lighting on shared two-socket skin materials. Choose Match Face for separate skin materials. Matched areas skip cast shadows and MatCap.", MessageType.Info);
-            }
-            EditorGUILayout.LabelField("Light / Shadow Boundary", EditorStyles.boldLabel);
-            float lineWidth = EditorGUILayout.Slider("Line width (px)", inspected.GetFloat("_TerminatorWidth"), 0, 12);
-            var lineColor = EditorGUILayout.ColorField("Line color", inspected.GetColor("_TerminatorColor"));
-            float lineOpacity = EditorGUILayout.Slider("Line opacity", inspected.GetFloat("_TerminatorOpacity"), 0, 1);
-            float lineFeather = EditorGUILayout.Slider("Line softness", inspected.GetFloat("_TerminatorFeather"), 0, 1);
-            float rampEdge = inspected.GetFloat("_TerminatorRamp");
-            if (style == 0 && inspected.GetFloat("_RampStrength") > 0)
-                rampEdge = EditorGUILayout.Slider("Ramp boundary", rampEdge, 0, 1);
-            EditorGUILayout.LabelField("Lighting", EditorStyles.boldLabel);
-            float ambient = EditorGUILayout.Slider("Environment fill", inspected.GetFloat("_AmbientStrength"), 0, 2);
-            float specular = EditorGUILayout.Slider("Highlight strength", inspected.GetFloat("_SpecularStrength"), 0, 2);
-            float power = EditorGUILayout.Slider("Highlight tightness", inspected.GetFloat("_SpecularPower"), 4, 128);
-            float cel = EditorGUILayout.Slider("Cel shading strength", inspected.GetFloat("_CelStrength"),0,1);
-            float simplify = EditorGUILayout.Slider("Texture simplification", inspected.GetFloat("_TextureSimplify"),0,1);
-            float steps = EditorGUILayout.IntSlider("Color steps", Mathf.RoundToInt(inspected.GetFloat("_ColorSteps")),2,16);
-            float saturation = EditorGUILayout.Slider("Color saturation", inspected.GetFloat("_Saturation"),0,2);
-            float rim = EditorGUILayout.Slider("Rim strength", inspected.GetFloat("_RimStrength"),0,1);
-            var rimColor = EditorGUILayout.ColorField("Rim color", inspected.GetColor("_RimColor"));
-            float rimPower = EditorGUILayout.Slider("Rim tightness", inspected.GetFloat("_RimPower"),1,8);
-            float outline = EditorGUILayout.Slider("Outline width (pixels)", inspected.GetFloat("_OutlineWidth"),0,5);
-            var outlineColor = EditorGUILayout.ColorField("Outline color", inspected.GetColor("_OutlineColor"));
-            float influence = EditorGUILayout.Slider("Deformation influence",inspected.GetFloat("_DeformationInfluence"),0,1);
-            float minimumWidth = EditorGUILayout.Slider("Minimum dynamic width",inspected.GetFloat("_OutlineMinWidth"),0,5);
-            float maximumWidth = EditorGUILayout.Slider("Maximum dynamic width",inspected.GetFloat("_OutlineMaxWidth"),minimumWidth,5);
-            bool alpha = EditorGUILayout.Toggle("Alpha clipping", inspected.GetFloat("_AlphaClip") > 0.5f);
-            float cutoff = inspected.GetFloat("_Cutoff");
-            if (alpha) cutoff = EditorGUILayout.Slider("Alpha cutoff", cutoff, 0, 1);
-            var cull = (CullMode)EditorGUILayout.EnumPopup("Culling", (CullMode)(int)inspected.GetFloat("_Cull"));
-            if (EditorGUI.EndChangeCheck())
-            {
-                Undo.RecordObject(inspected, "Edit Toon material");
-                inspected.SetFloat("_DeformationInfluence",influence);
-                inspected.SetFloat("_OutlineMinWidth",minimumWidth); inspected.SetFloat("_OutlineMaxWidth",maximumWidth);
-                inspected.SetFloat("_OutlineWidth",outline); inspected.SetColor("_OutlineColor",outlineColor);
-                inspected.SetFloat("_CelStrength",cel); inspected.SetFloat("_TextureSimplify",simplify);
-                inspected.SetFloat("_ColorSteps",steps); inspected.SetFloat("_Saturation",saturation);
-                inspected.SetFloat("_RimStrength",rim); inspected.SetColor("_RimColor",rimColor); inspected.SetFloat("_RimPower",rimPower);
-                inspected.SetFloat("_Style", style);
-                inspected.SetColor("_CoolColor", cool); inspected.SetColor("_WarmColor", warm);
-                inspected.SetColor("_DarkGrade", darkGrade);
-                inspected.SetColor("_LightGrade", lightGrade);
-                inspected.SetTexture("_BaseMap", texture);
-                inspected.SetColor("_BaseColor", tint); inspected.SetColor("_ShadowTint", shadow);
-                inspected.SetFloat("_Threshold", threshold); inspected.SetFloat("_Softness", softness);
-                inspected.SetFloat("_BodyShading", bodyMode);
-                inspected.SetFloat("_BodySoftness", bodySoftness);
-                inspected.SetFloat("_TerminatorWidth", lineWidth);
-                inspected.SetColor("_TerminatorColor", lineColor);
-                inspected.SetFloat("_TerminatorOpacity", lineOpacity);
-                inspected.SetFloat("_TerminatorFeather", lineFeather);
-                inspected.SetFloat("_TerminatorRamp", rampEdge);
-                inspected.SetFloat("_AmbientStrength", ambient); inspected.SetFloat("_SpecularStrength", specular);
-                inspected.SetFloat("_SpecularPower", power); inspected.SetFloat("_AlphaClip", alpha ? 1 : 0);
-                inspected.SetFloat("_Cutoff", cutoff); inspected.SetFloat("_Cull", (float)cull);
-                if (alpha) inspected.EnableKeyword("_ALPHATEST_ON"); else inspected.DisableKeyword("_ALPHATEST_ON");
-                inspected.renderQueue = (int)(alpha ? RenderQueue.AlphaTest : RenderQueue.Geometry);
-                inspected.SetOverrideTag("RenderType", alpha ? "TransparentCutout" : "Opaque");
-                EditorUtility.SetDirty(inspected); SceneView.RepaintAll();
-            }
-            EditorGUILayout.HelpBox("Lighting: select Demo directional light in the Hierarchy and press E to rotate. Move point and spot lights; rotate directional lights.", MessageType.Info);
-            EditorGUILayout.Space();
-            if (inspected.GetFloat("_Style") < 0.5f) ToonRamp.Draw(inspected);
-            faceSdf.Draw(inspected, Renderers());
-            ToonMatCap.Draw(inspected);
-            DrawHair(inspected);
             EditorGUILayout.LabelField("Style presets (preserve base texture and alpha)", EditorStyles.boldLabel);
             preset = (StylizedPreset)EditorGUILayout.ObjectField("Preset", preset, typeof(StylizedPreset), false);
             if (GUILayout.Button("Save current material as new preset"))
@@ -549,34 +1160,25 @@ namespace VRL.Stylized
             var lightObject = new GameObject("Demo directional light", typeof(Light)); lightObject.transform.SetParent(root.transform);
             lightObject.transform.rotation = Quaternion.Euler(40,-35,0);
             var light = lightObject.GetComponent<Light>(); light.type = LightType.Directional; light.intensity = 1.5f; light.shadows = LightShadows.Soft;
-            socketTarget = null; targetModel = root; Selection.activeGameObject = root; Apply();
+            ResetContext(); targetModel = root; Selection.activeGameObject = root; Apply();
             if (SceneView.lastActiveSceneView != null) SceneView.lastActiveSceneView.Frame(new Bounds(Vector3.up, Vector3.one * 5),false);
             message = "Demo created in the current scene. Rotate Demo directional light to inspect bands and shadows. Existing scene lights also contribute.";
         }
         void DrawTarget()
         {
-            EditorGUILayout.LabelField("Model target",EditorStyles.boldLabel);
             EditorGUI.BeginChangeCheck();
             var next = (GameObject)EditorGUILayout.ObjectField("Target model",targetModel,typeof(GameObject),true);
-            if (EditorGUI.EndChangeCheck()) { targetModel = next; inspected = null; socketTarget = null; }
+            if (EditorGUI.EndChangeCheck()) { targetModel = next; ResetContext(); }
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("Use selected model")) { targetModel = Selection.activeGameObject; inspected = null; socketTarget = null; }
-            if (GUILayout.Button("Clear target")) { targetModel = null; inspected = null; socketTarget = null; }
+            if (GUILayout.Button("Use selected model")) { targetModel = Selection.activeGameObject; ResetContext(); }
+            if (GUILayout.Button("Clear target")) { targetModel = null; ResetContext(); }
             EditorGUILayout.EndHorizontal();
             if (targetModel != null && EditorUtility.IsPersistent(targetModel))
             {
                 EditorGUILayout.HelpBox("Model asset selected. Add a scene instance before applying styles. FBX, GLB and converted Blender models use the same workflow.",MessageType.Info);
                 if (GUILayout.Button("Add target model to scene")) InstantiateTarget();
             }
-            else if (targetModel != null)
-            {
-                var renderers = Renderers(); int skinned = 0;
-                foreach (var r in renderers) if (r is SkinnedMeshRenderer) ++skinned;
-                EditorGUILayout.LabelField($"{renderers.Count} renderers / {skinned} skinned renderers");
-                EditorGUILayout.HelpBox("All model operations use this target, even when you select a light or material. Clear target to follow the current selection.",MessageType.None);
-            }
-            else EditorGUILayout.HelpBox("Drag a scene model or imported model asset here. With no target, tools follow the current scene selection.",MessageType.Info);
-            EditorGUILayout.HelpBox("Blender: import .blend into Assets with Blender installed, or export FBX/GLB. Wait for Unity to create a model asset, then assign it above. Blender shader nodes are not converted by this tool.",MessageType.None);
+            else if (!targetModel) EditorGUILayout.LabelField("Following current selection", EditorStyles.miniLabel);
         }
         void InstantiateTarget()
         {
@@ -586,7 +1188,7 @@ namespace VRL.Stylized
             var instance = PrefabUtility.InstantiatePrefab(targetModel) as GameObject;
             if (instance == null) { message = "Could not instantiate the model asset."; return; }
             Undo.RegisterCreatedObjectUndo(instance,"Add model to scene");
-            targetModel = instance; inspected = null; socketTarget = null; Selection.activeGameObject = instance;
+            targetModel = instance; ResetContext(); Selection.activeGameObject = instance;
             var renderers = Renderers();
             if (renderers.Count > 0)
             {

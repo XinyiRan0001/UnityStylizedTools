@@ -8,6 +8,22 @@ namespace VRL.Stylized
     internal sealed class FaceSdfEditor
     {
         [SerializeField] bool expanded;
+        Renderer selected;
+        Material selectedMaterial;
+        Transform head, eyeA, eyeB, upReference;
+
+        internal static Transform FindHead(Renderer mesh)
+        {
+            var animator = mesh.GetComponentInParent<Animator>();
+            if (animator && animator.isHuman && animator.avatar && animator.avatar.isValid)
+            {
+                var bone = animator.GetBoneTransform(HumanBodyBones.Head);
+                if (bone) return bone;
+            }
+            if (mesh is SkinnedMeshRenderer skin)
+                return System.Array.Find(skin.bones,b => b && string.Equals(b.name,"Head",System.StringComparison.OrdinalIgnoreCase));
+            return mesh.transform;
+        }
         [SerializeField] BangsShadowEditor bangs = new BangsShadowEditor();
         [SerializeField] AnimationCurve boundary = new AnimationCurve(
             new Keyframe(0,0.5f), new Keyframe(0.32f,0.51f), new Keyframe(0.43f,0.41f),
@@ -61,9 +77,36 @@ namespace VRL.Stylized
         {
             expanded = EditorGUILayout.Foldout(expanded, "Face shading", true);
             if (!expanded) return;
-            var skin = renderers.Find(r => r is SkinnedMeshRenderer &&
-                System.Array.IndexOf(r.sharedMaterials,m) >= 0) as SkinnedMeshRenderer;
-            var frame = skin ? skin.GetComponent<FaceFrame>() : null;
+            var choices = renderers.FindAll(r => System.Array.IndexOf(r.sharedMaterials,m) >= 0);
+            if (selectedMaterial != m || !choices.Contains(selected))
+            {
+                selected = null;
+                selectedMaterial = m;
+            }
+            if (choices.Count > 0)
+            {
+                int index = choices.IndexOf(selected);
+                if (index < 0) index = Mathf.Max(0,choices.FindIndex(r => r.GetComponent<FaceFrame>()?.faceMaterial == m));
+                var labels = new string[choices.Count];
+                for (int i=0; i<choices.Count; i++) labels[i] = $"{i+1}. {choices[i].name}";
+                var next = choices[EditorGUILayout.Popup("Face mesh",index,labels)];
+                if (selected != next)
+                {
+                    selected = next;
+                    var existing = selected.GetComponent<FaceFrame>();
+                    head = existing && existing.head ? existing.head : FindHead(selected);
+                    upReference = selected.transform;
+                    eyeA = eyeB = null;
+                    var rig = selected.GetComponentInParent<Animator>();
+                    if (rig && rig.isHuman && rig.avatar && rig.avatar.isValid)
+                    {
+                        eyeA = rig.GetBoneTransform(HumanBodyBones.LeftEye);
+                        eyeB = rig.GetBoneTransform(HumanBodyBones.RightEye);
+                        upReference = rig.transform;
+                    }
+                }
+            }
+            var frame = selected ? selected.GetComponent<FaceFrame>() : null;
             bool tracked = frame && frame.enabled && frame.head && frame.faceMaterial == m;
             EditorGUI.BeginChangeCheck();
             bool enabled = EditorGUILayout.Toggle("Enable Face SDF", m.GetFloat("_FaceEnabled") > 0.5f);
@@ -133,9 +176,27 @@ namespace VRL.Stylized
                 EditorGUILayout.HelpBox("Socket atlas detected. Select the character root and calibrate in a neutral pose to activate face shading.",MessageType.Info);
             else
                 EditorGUILayout.HelpBox("Using material UVs. Use a dedicated face material with non-overlapping UVs.",MessageType.Info);
-            if (skin && GUILayout.Button("Calibrate from eye sockets · " + skin.name))
-                Calibrate(skin,m);
-            bangs.Draw(m, tracked ? frame : null);
+            if (selected)
+            {
+                EditorGUILayout.LabelField("Head Calibration", EditorStyles.boldLabel);
+                EditorGUILayout.HelpBox("Use a neutral pose. Assign the head bone and a transform whose green axis points up. Use two eye bones or markers if the face has no socket UVs. Swap A and B if the projection faces backwards.",MessageType.Info);
+                head = (Transform)EditorGUILayout.ObjectField("Head anchor",head,typeof(Transform),true);
+                upReference = (Transform)EditorGUILayout.ObjectField("Up reference",upReference,typeof(Transform),true);
+                eyeA = (Transform)EditorGUILayout.ObjectField("Eye A",eyeA,typeof(Transform),true);
+                eyeB = (Transform)EditorGUILayout.ObjectField("Eye B",eyeB,typeof(Transform),true);
+                bool Local(Transform t) => t && t.gameObject.scene == selected.gameObject.scene && t.root == selected.transform.root;
+                using (new EditorGUI.DisabledScope(!Local(head) || !Local(upReference)))
+                {
+                    using (new EditorGUI.DisabledScope(!Local(eyeA) || !Local(eyeB) || eyeA == eyeB))
+                        if (GUILayout.Button("Calibrate from eye anchors"))
+                            SetFrame(selected,m,head,eyeA.position,eyeB.position,upReference.up);
+                    if (selected is SkinnedMeshRenderer skin && skin.sharedMesh && GUILayout.Button("Calibrate from eye sockets"))
+                        Calibrate(skin,m,head,upReference.up);
+                }
+                if (!Local(head) || !Local(upReference))
+                    EditorGUILayout.HelpBox("Choose anchors under the same scene root as the face mesh.",MessageType.Warning);
+            }
+            bangs.Draw(m, tracked ? frame : null, renderers);
         }
 
         static bool Inside(Vector2 uv, Vector4 region)
@@ -144,10 +205,8 @@ namespace VRL.Stylized
             return x < region.z && y < region.w && x*region.w + y*region.z < 1.54f*region.z*region.w;
         }
 
-        static void Calibrate(SkinnedMeshRenderer skin, Material m)
+        static void Calibrate(SkinnedMeshRenderer skin, Material m, Transform head, Vector3 up)
         {
-            Transform head = System.Array.Find(skin.bones,b => b && string.Equals(b.name,"Head",System.StringComparison.OrdinalIgnoreCase));
-            if (!head) head = skin.rootBone ? skin.rootBone : skin.transform;
             var baked = new Mesh();
             try
             {
@@ -160,7 +219,11 @@ namespace VRL.Stylized
                 var shift = m.GetTextureOffset("_BaseMap");
                 Vector3 left = Vector3.zero, right = Vector3.zero;
                 int countA = 0, countB = 0;
-                foreach (int i in new HashSet<int>(baked.GetIndices(System.Array.IndexOf(skin.sharedMaterials,m))))
+                var indices = new HashSet<int>();
+                var slots = skin.sharedMaterials;
+                for (int slot=0; slot<slots.Length && slot<baked.subMeshCount; ++slot)
+                    if (slots[slot] == m) indices.UnionWith(baked.GetIndices(slot));
+                foreach (int i in indices)
                 {
                     if (i >= uv.Length) continue;
                     Vector2 p = Vector2.Scale(uv[i],scale) + shift;
@@ -175,31 +238,36 @@ namespace VRL.Stylized
                 }
                 left = skin.transform.TransformPoint(left/countA);
                 right = skin.transform.TransformPoint(right/countB);
-                Vector3 r = (right-left).normalized;
-                Vector3 f = Vector3.Cross(r,skin.transform.up).normalized;
-                float span = Vector3.Distance(left,right);
-                if (span < 0.00001f || f.sqrMagnitude < 0.5f)
-                {
-                    EditorUtility.DisplayDialog("Face calibration","Check the socket centers and use a neutral pose.","OK");
-                    return;
-                }
-                var frame = skin.GetComponent<FaceFrame>();
-                if (!frame) frame = Undo.AddComponent<FaceFrame>(skin.gameObject);
-                Undo.RecordObject(frame,"Calibrate face frame");
-                frame.head = head;
-                frame.faceMaterial = m;
-                frame.center = head.InverseTransformPoint((left+right)*0.5f);
-                frame.forward = head.InverseTransformDirection(f);
-                frame.right = head.InverseTransformDirection(r);
-                frame.width = head.InverseTransformVector(r*span).magnitude * 2.65f;
-                frame.height = head.InverseTransformVector(Vector3.Cross(f,r)*span).magnitude * 3;
-                frame.enabled = true;
-                frame.Refresh();
-                PrefabUtility.RecordPrefabInstancePropertyModifications(frame);
-                EditorUtility.SetDirty(frame);
-                SceneView.RepaintAll();
+                SetFrame(skin,m,head,left,right,up);
             }
             finally { Object.DestroyImmediate(baked); }
+        }
+
+        internal static void SetFrame(Renderer mesh, Material m, Transform head, Vector3 left, Vector3 right, Vector3 up)
+        {
+            Vector3 r = (right-left).normalized;
+            Vector3 f = Vector3.Cross(r,up).normalized;
+            float span = Vector3.Distance(left,right);
+            if (span < 0.00001f || f.sqrMagnitude < 0.5f)
+            {
+                EditorUtility.DisplayDialog("Face calibration","Check the socket centers and use a neutral pose.","OK");
+                return;
+            }
+            var frame = mesh.GetComponent<FaceFrame>();
+            if (!frame) frame = Undo.AddComponent<FaceFrame>(mesh.gameObject);
+            Undo.RecordObject(frame,"Calibrate face frame");
+            frame.head = head;
+            frame.faceMaterial = m;
+            frame.center = head.InverseTransformPoint((left+right)*0.5f);
+            frame.forward = head.InverseTransformDirection(f);
+            frame.right = head.InverseTransformDirection(r);
+            frame.width = head.InverseTransformVector(r*span).magnitude * 2.65f;
+            frame.height = head.InverseTransformVector(Vector3.Cross(f,r)*span).magnitude * 3;
+            frame.enabled = true;
+            frame.Refresh();
+            PrefabUtility.RecordPrefabInstancePropertyModifications(frame);
+            EditorUtility.SetDirty(frame);
+            SceneView.RepaintAll();
         }
     }
 }
