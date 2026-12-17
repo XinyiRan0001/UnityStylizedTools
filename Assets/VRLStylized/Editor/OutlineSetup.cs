@@ -24,6 +24,38 @@ namespace VRL.Stylized
                 }
             };
         }
+        public static void DrawInnerSettings()
+        {
+            var pipeline = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            if (!pipeline) return;
+            using var settings = new SerializedObject(pipeline);
+            var list = settings.FindProperty("m_RendererDataList");
+            if (list == null) return;
+            for (int i = 0; i < list.arraySize; i++)
+            {
+                var renderer = list.GetArrayElementAtIndex(i).objectReferenceValue as UniversalRendererData;
+                if (!renderer) continue;
+                var feature = renderer.rendererFeatures.Find(f => f is StylizedOutlineFeature && f.isActive);
+                if (!feature) continue;
+                using var data = new SerializedObject(feature);
+                var enabled = data.FindProperty("innerOutline");
+                EditorGUILayout.PropertyField(enabled, new GUIContent("Inner outline · " + renderer.name));
+                if (enabled.boolValue)
+                {
+                    using (new EditorGUI.IndentLevelScope())
+                    {
+                        EditorGUILayout.PropertyField(data.FindProperty("depthSensitivity"));
+                        EditorGUILayout.PropertyField(data.FindProperty("normalSensitivity"));
+                        EditorGUILayout.PropertyField(data.FindProperty("innerWidth"), new GUIContent("Radius (pixels)"));
+                        EditorGUILayout.PropertyField(data.FindProperty("innerColor"));
+                        EditorGUILayout.PropertyField(data.FindProperty("innerOpacity"));
+                        EditorGUILayout.PropertyField(data.FindProperty("debugView"));
+                    }
+                }
+                if (data.ApplyModifiedProperties()) SceneView.RepaintAll();
+            }
+        }
+
         public static string Install()
         {
             var pipeline = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;

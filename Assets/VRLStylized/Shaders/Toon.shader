@@ -24,6 +24,28 @@ Shader "VRL/Stylized Toon"
         _WarmColor("Warm color", Color) = (1,0.75,0.38,1)
         _Threshold("Light threshold", Range(-1,1)) = 0.25
         _Softness("Band softness", Range(0.005,0.5)) = 0.05
+        [NoScaleOffset] _RampMap("Toon light ramp", 2D) = "white" {}
+        _RampStrength("Ramp strength", Range(0,1)) = 0
+        _SocketFill("Eye socket fill", Range(0,1)) = 0
+        _DarkGrade("Final shadow tint", Color) = (1,1,1,1)
+        _LightGrade("Final light tint", Color) = (1,1,1,1)
+        _SocketColor("Eye socket color", Color) = (1,0.92,0.86,1)
+        _SocketShadowColor("Socket shadow color", Color) = (0.75,0.64,0.60,1)
+        _SocketShadowStrength("Socket shadow strength", Range(0,1)) = 0.75
+        _SocketLineHeight("Shadow line height", Range(0,1)) = 0.5
+        _SocketLineSoftness("Shadow line softness", Range(0,1)) = 0
+        _SocketShadowSoftness("Pupil shadow softness", Range(0,0.5)) = 0.12
+        _SocketCastRadius("Pupil shadow size", Range(0,1.5)) = 0.52
+        _SocketCastOffset("Pupil shadow offset XY", Vector) = (0,0.06,0,0)
+        _SocketArea("Socket A UV center and half size", Vector) = (0,0,0,0)
+        _SocketAreaB("Socket B UV center and half size", Vector) = (0,0,0,0)
+        [ToggleUI] _MatCapEnabled("Enable MatCap", Float) = 0
+        [NoScaleOffset] _MatCapMap("MatCap", 2D) = "black" {}
+        [NoScaleOffset] _MatCapMask("MatCap mask (R)", 2D) = "white" {}
+        [Enum(Add,0,Multiply,1,Replace,2)] _MatCapBlend("MatCap blend", Float) = 0
+        _MatCapTint("MatCap tint", Color) = (1,1,1,1)
+        _MatCapIntensity("MatCap intensity", Range(0,1)) = 0.5
+        _MatCapRotation("MatCap rotation", Range(-180,180)) = 0
         _AmbientStrength("Environment strength", Range(0,2)) = 0.5
         _SpecularStrength("Highlight strength", Range(0,2)) = 0.2
         _SpecularPower("Highlight tightness", Range(4,128)) = 48
@@ -41,7 +63,19 @@ Shader "VRL/Stylized Toon"
         TEXTURE2D(_VRLStrainMap); SAMPLER(sampler_VRLStrainMap);
         float4 _VRLStrainSize;
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
+        TEXTURE2D(_RampMap); SAMPLER(sampler_RampMap);
+        TEXTURE2D(_MatCapMap); SAMPLER(sampler_MatCapMap);
+        TEXTURE2D(_MatCapMask); SAMPLER(sampler_MatCapMask);
         CBUFFER_START(UnityPerMaterial)
+        float4 _MatCapTint;
+        float _MatCapEnabled, _MatCapBlend, _MatCapIntensity, _MatCapRotation;
+        float _RampStrength;
+        float _SocketFill;
+        float4 _SocketColor, _SocketArea, _SocketAreaB;
+        float4 _SocketShadowColor, _SocketCastOffset;
+        float _SocketShadowStrength, _SocketLineHeight, _SocketShadowSoftness, _SocketCastRadius;
+        float _SocketLineSoftness;
+        float4 _DarkGrade, _LightGrade;
         float4 _BaseMap_ST, _BaseColor, _ShadowTint, _CoolColor, _WarmColor;
         float _Style, _CelStrength, _TextureSimplify, _ColorSteps, _Saturation, _RimStrength, _RimPower;
         float4 _RimColor, _OutlineColor;
@@ -75,6 +109,35 @@ Shader "VRL/Stylized Toon"
             #endif
             return c;
         }
+        float SocketRegion(float2 uv, float4 area)
+        {
+            float2 d = abs(uv - area.xy);
+            // Clip corners so adjacent face triangles stay outside the fill.
+            return all(d < area.zw) && dot(d, area.wz) < 1.54 * area.z * area.w ? 1 : 0;
+        }
+        float SocketWeight(float2 uv)
+        {
+            // Separate atlas islands include dark inner walls as well as the socket floor.
+            return _SocketFill * max(SocketRegion(frac(uv), _SocketArea), SocketRegion(frac(uv), _SocketAreaB));
+        }
+        float3 SocketLighting(float2 uv)
+        {
+            float4 area = SocketRegion(uv, _SocketArea) > 0 ? _SocketArea : _SocketAreaB;
+            float2 p = (uv - area.xy) / max(area.zw, 0.00001);
+            float y = p.y * 0.5 + 0.5;
+            float halfWidth = 0.5 * _SocketLineSoftness;
+            float lid = halfWidth > 0
+                ? smoothstep(_SocketLineHeight - halfWidth, _SocketLineHeight + max(halfWidth, 0.00001), y)
+                : step(_SocketLineHeight, y);
+            float distanceToPupil = length(p - _SocketCastOffset.xy);
+            float feather = _SocketCastRadius * _SocketShadowSoftness;
+            float pupilShadow = feather > 0
+                ? 1 - smoothstep(_SocketCastRadius - feather, _SocketCastRadius + max(feather, 0.00001), distanceToPupil)
+                : step(distanceToPupil, _SocketCastRadius);
+            // The two shadows share a palette and do not darken twice where they overlap.
+            float shadow = max(lid, _SocketCastRadius > 0 ? pupilShadow : 0);
+            return lerp(_SocketColor.rgb, _SocketShadowColor.rgb, shadow * _SocketShadowStrength);
+        }
         float3 ShadeLight(Light light, float3 n, float3 view, float3 albedo, bool primary)
         {
             float band = smoothstep(_Threshold-_Softness, _Threshold+_Softness, dot(n,light.direction));
@@ -86,8 +149,17 @@ Shader "VRL/Stylized Toon"
             // Only the key light supplies the colored shadow band. Additional lights
             // add illumination without repeatedly adding shadow-colored base energy.
             if (primary && _Style < 0.5)
-                return (albedo * lerp(band * light.shadowAttenuation, celPalette, _CelStrength)
+            {
+                float3 palette = lerp(band * light.shadowAttenuation, celPalette, _CelStrength);
+                if (_RampStrength > 0)
+                {
+                    float u = saturate(dot(n, light.direction) * 0.5 + 0.5) * light.shadowAttenuation;
+                    float3 ramp = SAMPLE_TEXTURE2D_LOD(_RampMap, sampler_RampMap, float2(u, 0.5), 0).rgb;
+                    palette = lerp(palette, ramp, _RampStrength);
+                }
+                return (albedo * palette
                     + spec * _SpecularStrength * light.shadowAttenuation) * light.color * light.distanceAttenuation;
+            }
             if (_Style > 0.5)
                 diffuse = albedo * lerp(_CoolColor.rgb, _WarmColor.rgb, band) * saturate(dot(n,light.direction)*0.5+0.5);
             return (diffuse + spec * _SpecularStrength) * light.color * visibility;
@@ -113,6 +185,7 @@ Shader "VRL/Stylized Toon"
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float3 albedo = Base(i).rgb;
+                float socket = SocketWeight(i.uv);
                 float luminance = dot(albedo,float3(0.2126,0.7152,0.0722));
                 albedo = max(lerp(luminance.xxx,albedo,_Saturation),0);
                 float steps = max(2,round(_ColorSteps));
@@ -147,7 +220,43 @@ Shader "VRL/Stylized Toon"
                     color += ShadeLight(GetAdditionalLight(lightIndex,i.positionWS,half4(1,1,1,1)),n,view,albedo,false);
                 LIGHT_LOOP_END
                 #endif
+                UNITY_BRANCH if (_MatCapEnabled > 0.5 && _MatCapIntensity > 0)
+                {
+                    float2 p = TransformWorldToViewDir(n).xy;
+                    float s, c;
+                    sincos(radians(_MatCapRotation), s, c);
+                    float2 uv = float2(c*p.x+s*p.y, c*p.y-s*p.x)*0.5+0.5;
+                    float3 cap = SAMPLE_TEXTURE2D(_MatCapMap, sampler_LinearClamp, uv).rgb * _MatCapTint.rgb;
+                    float mask = SAMPLE_TEXTURE2D(_MatCapMask, sampler_MatCapMask, i.uv).r;
+                    float3 result = _MatCapBlend < 0.5 ? color + cap :
+                                    (_MatCapBlend < 1.5 ? color * cap : cap);
+                    color = lerp(color, result, saturate(mask * _MatCapIntensity));
+                }
+                float lit = smoothstep(_Threshold-_Softness, _Threshold+_Softness, dot(n, main.direction));
+                color *= lerp(_DarkGrade.rgb, _LightGrade.rgb, lit * main.shadowAttenuation);
+                if (socket > 0) color = lerp(color, SocketLighting(frac(i.uv)), socket);
                 return float4(color,1);
+            }
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "InnerNormals"
+            Tags { "LightMode"="VRLInnerNormals" }
+            Cull [_Cull] ZWrite Off ZTest LEqual
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment InnerNormals
+            #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
+            half4 InnerNormals(Varyings i):SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(i);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                Base(i);
+                float socket = SocketWeight(i.uv);
+                // Signed float target: keep coverage at one and encode local ink suppression above it.
+                return half4(normalize(i.normalWS), 1 + socket);
             }
             ENDHLSL
         }

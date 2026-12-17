@@ -12,11 +12,13 @@ namespace VRL.Stylized
         const string Folder = "Assets/VRLStylized/Generated";
         string message = "Select a model in the Hierarchy, then apply Toon materials.";
         Material inspected;
+        [SerializeField] Material socketTarget;
+        bool socketDetails;
         [SerializeField] GameObject targetModel;
         [SerializeField] StylizedPreset preset;
         [MenuItem("Tools/VRL/Stylized Model")]
         static void Open() => GetWindow<StylizedModelWindow>("VRL Stylized Model");
-        void OnSelectionChange() { Repaint(); }
+        void OnSelectionChange() { if (!targetModel) socketTarget = null; Repaint(); }
         Vector2 scroll;
         void OnGUI()
         {
@@ -25,6 +27,7 @@ namespace VRL.Stylized
             EditorGUILayout.HelpBox("Select an imported model in the Hierarchy. Base texture, tint, UV tiling and alpha clipping are preserved. Normal maps, metallic maps and transparent materials are not converted in this version.", MessageType.Info);
             if (GUILayout.Button("Enable outlines in active URP renderers"))
                 message = OutlineSetup.Install();
+            OutlineSetup.DrawInnerSettings();
             if (GUILayout.Button("Enable animation-driven outlines on selected models")) EnableDynamicOutlines();
             if (GUILayout.Button("Create Toon demo (sphere + light)")) CreateDemo();
             using (new EditorGUI.DisabledScope(Renderers().Count == 0))
@@ -42,15 +45,82 @@ namespace VRL.Stylized
             DrawMaterials();
             EditorGUILayout.EndScrollView();
         }
+        static bool HasSockets(Material m)
+        {
+            if (!m || !IsToon(m) || !m.HasProperty("_SocketAreaB")) return false;
+            var a = m.GetVector("_SocketArea");
+            var b = m.GetVector("_SocketAreaB");
+            return a.z > 0 && a.w > 0 && b.z > 0 && b.w > 0;
+        }
+
+        void DrawSocketColors(List<Material> materials)
+        {
+            EditorGUILayout.LabelField("Eye socket lighting", EditorStyles.boldLabel);
+            if (!socketTarget) socketTarget = materials.Find(HasSockets);
+            var chosen = (Material)EditorGUILayout.ObjectField("Socket material", socketTarget, typeof(Material), false);
+            if (!chosen || IsToon(chosen)) socketTarget = chosen;
+            var target = socketTarget;
+            if (!target)
+            {
+                EditorGUILayout.HelpBox("Select the character root or assign a material with both eye sockets configured.", MessageType.Info);
+                return;
+            }
+            socketDetails = EditorGUILayout.Foldout(socketDetails, "Socket UV regions", true);
+            EditorGUI.BeginChangeCheck();
+            var color = EditorGUILayout.ColorField("Socket base color", target.GetColor("_SocketColor"));
+            float fill = EditorGUILayout.Slider("Socket fill", target.GetFloat("_SocketFill"), 0, 1);
+            var shadow = EditorGUILayout.ColorField("Socket shadow color", target.GetColor("_SocketShadowColor"));
+            float strength = EditorGUILayout.Slider("Shadow strength", target.GetFloat("_SocketShadowStrength"), 0, 1);
+            float lineHeight = EditorGUILayout.Slider(new GUIContent("Shadow line height",
+                "0 = bottom, 0.5 = middle, 1 = top. Only the area above the line is shaded."),
+                target.GetFloat("_SocketLineHeight"), 0, 1);
+            float lineSoftness = EditorGUILayout.Slider(new GUIContent("Shadow Line Softness",
+                "Width of the transition around the shadow line. Zero keeps a hard edge."),
+                target.GetFloat("_SocketLineSoftness"), 0, 1);
+            EditorGUILayout.LabelField("Pupil shadow", EditorStyles.boldLabel);
+            float radius = EditorGUILayout.Slider("Pupil shadow size", target.GetFloat("_SocketCastRadius"), 0, 1.5f);
+            float softness = EditorGUILayout.Slider("Pupil shadow softness", target.GetFloat("_SocketShadowSoftness"), 0, 0.5f);
+            var offset = target.GetVector("_SocketCastOffset");
+            offset.x = EditorGUILayout.Slider("Pupil shadow X", offset.x, -1, 1);
+            offset.y = EditorGUILayout.Slider("Pupil shadow Y", offset.y, -1, 1);
+            var area = target.GetVector("_SocketArea");
+            var areaB = target.GetVector("_SocketAreaB");
+            if (fill == 0) EditorGUILayout.HelpBox("Socket fill is zero. Increase it to show socket lighting.", MessageType.Info);
+            if (socketDetails)
+            {
+                area = EditorGUILayout.Vector4Field("Socket A · UV center XY / half size ZW", area);
+                areaB = EditorGUILayout.Vector4Field("Socket B · UV center XY / half size ZW", areaB);
+            }
+            if (EditorGUI.EndChangeCheck())
+            {
+                Undo.RecordObject(target, "Edit eye socket lighting");
+                target.SetColor("_SocketShadowColor", shadow);
+                target.SetFloat("_SocketShadowStrength", strength);
+                target.SetFloat("_SocketLineHeight", lineHeight);
+                target.SetFloat("_SocketLineSoftness", lineSoftness);
+                target.SetFloat("_SocketShadowSoftness", softness);
+                target.SetFloat("_SocketCastRadius", radius);
+                target.SetVector("_SocketCastOffset", offset);
+                target.SetFloat("_SocketFill", fill);
+                target.SetColor("_SocketColor", color);
+                target.SetVector("_SocketArea", area);
+                target.SetVector("_SocketAreaB", areaB);
+                EditorUtility.SetDirty(target);
+                SceneView.RepaintAll();
+            }
+            EditorGUILayout.Space();
+        }
+
         void DrawMaterials()
         {
             var materials = SelectedToonMaterials();
             if (materials.Count == 0)
             {
-                inspected = null;
+                inspected = null; socketTarget = null;
                 EditorGUILayout.HelpBox("Select a scene model and apply Toon, or select a Toon material asset to edit its settings here.", MessageType.Info);
                 return;
             }
+            DrawSocketColors(materials);
             int index = Mathf.Max(0, materials.IndexOf(inspected));
             string[] names = materials.ConvertAll(m => m.name).ToArray();
             index = EditorGUILayout.Popup("Material to edit", index, names);
@@ -76,6 +146,10 @@ namespace VRL.Stylized
             EditorGUI.BeginChangeCheck();
             var texture = (Texture)EditorGUILayout.ObjectField("Base texture", inspected.GetTexture("_BaseMap"), typeof(Texture), false);
             var tint = EditorGUILayout.ColorField("Base color", inspected.GetColor("_BaseColor"));
+            var darkGrade = EditorGUILayout.ColorField("Final shadow tint", inspected.GetColor("_DarkGrade"));
+            var lightGrade = EditorGUILayout.ColorField("Final light tint", inspected.GetColor("_LightGrade"));
+            if (inspected.GetFloat("_RampStrength") >= 0.999f && inspected.GetFloat("_Style") < 0.5f)
+                EditorGUILayout.HelpBox("The ramp controls the main light palette. Edit the gradient or adjust the final tints above. White preserves the original color.", MessageType.Info);
             int style = EditorGUILayout.Popup("Material style", Mathf.RoundToInt(inspected.GetFloat("_Style")), new[] { "Toon", "Cool / Warm" });
             var cool = inspected.GetColor("_CoolColor"); var warm = inspected.GetColor("_WarmColor");
             if (style == 1)
@@ -116,6 +190,8 @@ namespace VRL.Stylized
                 inspected.SetFloat("_RimStrength",rim); inspected.SetColor("_RimColor",rimColor); inspected.SetFloat("_RimPower",rimPower);
                 inspected.SetFloat("_Style", style);
                 inspected.SetColor("_CoolColor", cool); inspected.SetColor("_WarmColor", warm);
+                inspected.SetColor("_DarkGrade", darkGrade);
+                inspected.SetColor("_LightGrade", lightGrade);
                 inspected.SetTexture("_BaseMap", texture);
                 inspected.SetColor("_BaseColor", tint); inspected.SetColor("_ShadowTint", shadow);
                 inspected.SetFloat("_Threshold", threshold); inspected.SetFloat("_Softness", softness);
@@ -129,7 +205,9 @@ namespace VRL.Stylized
             }
             EditorGUILayout.HelpBox("Lighting: select Demo directional light in the Hierarchy and press E to rotate. Move point and spot lights; rotate directional lights.", MessageType.Info);
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Style presets (preserve textures and alpha)", EditorStyles.boldLabel);
+            if (inspected.GetFloat("_Style") < 0.5f) ToonRamp.Draw(inspected);
+            ToonMatCap.Draw(inspected);
+            EditorGUILayout.LabelField("Style presets (preserve base texture and alpha)", EditorStyles.boldLabel);
             preset = (StylizedPreset)EditorGUILayout.ObjectField("Preset", preset, typeof(StylizedPreset), false);
             if (GUILayout.Button("Save current material as new preset"))
             {
@@ -334,7 +412,7 @@ namespace VRL.Stylized
             var lightObject = new GameObject("Demo directional light", typeof(Light)); lightObject.transform.SetParent(root.transform);
             lightObject.transform.rotation = Quaternion.Euler(40,-35,0);
             var light = lightObject.GetComponent<Light>(); light.type = LightType.Directional; light.intensity = 1.5f; light.shadows = LightShadows.Soft;
-            targetModel = root; Selection.activeGameObject = root; Apply();
+            socketTarget = null; targetModel = root; Selection.activeGameObject = root; Apply();
             if (SceneView.lastActiveSceneView != null) SceneView.lastActiveSceneView.Frame(new Bounds(Vector3.up, Vector3.one * 5),false);
             message = "Demo created in the current scene. Rotate Demo directional light to inspect bands and shadows. Existing scene lights also contribute.";
         }
@@ -343,10 +421,10 @@ namespace VRL.Stylized
             EditorGUILayout.LabelField("Model target",EditorStyles.boldLabel);
             EditorGUI.BeginChangeCheck();
             var next = (GameObject)EditorGUILayout.ObjectField("Target model",targetModel,typeof(GameObject),true);
-            if (EditorGUI.EndChangeCheck()) { targetModel = next; inspected = null; }
+            if (EditorGUI.EndChangeCheck()) { targetModel = next; inspected = null; socketTarget = null; }
             EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button("Use selected model")) { targetModel = Selection.activeGameObject; inspected = null; }
-            if (GUILayout.Button("Clear target")) { targetModel = null; inspected = null; }
+            if (GUILayout.Button("Use selected model")) { targetModel = Selection.activeGameObject; inspected = null; socketTarget = null; }
+            if (GUILayout.Button("Clear target")) { targetModel = null; inspected = null; socketTarget = null; }
             EditorGUILayout.EndHorizontal();
             if (targetModel != null && EditorUtility.IsPersistent(targetModel))
             {
@@ -371,7 +449,7 @@ namespace VRL.Stylized
             var instance = PrefabUtility.InstantiatePrefab(targetModel) as GameObject;
             if (instance == null) { message = "Could not instantiate the model asset."; return; }
             Undo.RegisterCreatedObjectUndo(instance,"Add model to scene");
-            targetModel = instance; inspected = null; Selection.activeGameObject = instance;
+            targetModel = instance; inspected = null; socketTarget = null; Selection.activeGameObject = instance;
             var renderers = Renderers();
             if (renderers.Count > 0)
             {

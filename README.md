@@ -6,6 +6,6 @@ Target: Unity 6000.3.11f1 with URP/Core 17.3. Import `Assets/VRLStylized` into a
 
 The tools provide Toon materials, presets, original-material restoration, Undo support and a RenderGraph outline feature. `Assets/VRLMirror` contains a separate editor-only Unified Ray Tracing preview; it is not a production runtime reflection system.
 
-See [usage and validation limits](docs/usage.md). Some editor controls currently use Chinese labels. Unity compilation and visual acceptance must be performed in the target Unity installation; extraction does not establish compatibility with other versions.
+See [usage and validation limits](docs/usage.md). Unity compilation and visual acceptance must be performed in the target Unity installation; extraction does not establish compatibility with other versions.
 
 No Unity Library, imported caches, course notes or personal documents are part of this repository.

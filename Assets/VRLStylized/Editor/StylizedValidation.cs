@@ -13,6 +13,17 @@ namespace VRL.Stylized
         {
             var shader = Shader.Find("VRL/Stylized Toon");
             if (shader == null) throw new Exception("Toon shader missing");
+            var composite = Shader.Find("Hidden/VRL/OutlineComposite");
+            if (!composite) throw new Exception("Outline composite missing");
+            var outline = new Material(composite);
+            try
+            {
+                if (outline.FindPass("InnerEdges") != 1) throw new Exception("Inner edge pass missing");
+                for (int pass = 0; pass < outline.passCount; pass++) ShaderUtil.CompilePass(outline, pass, true);
+                foreach (var diagnostic in ShaderUtil.GetShaderMessages(composite))
+                    if (diagnostic.severity == ShaderCompilerMessageSeverity.Error) throw new Exception(diagnostic.message);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(outline); }
             var source = new Material(Shader.Find("Universal Render Pipeline/Lit"));
             Material converted = null;
             try
@@ -27,13 +38,42 @@ namespace VRL.Stylized
                 var target = new Material(shader);
                 try
                 {
+                    if (converted.GetFloat("_RampStrength") != 0) throw new Exception("Ramp should default to off");
+                    converted.SetTexture("_RampMap", Texture2D.grayTexture);
+                    converted.SetFloat("_RampStrength", 0.75f);
                     converted.SetFloat("_Style",1);
                     converted.SetColor("_CoolColor",Color.blue);
+                    if (converted.GetFloat("_MatCapEnabled") != 0) throw new Exception("MatCap should default to off");
+                    foreach (ToonMatCap.Sample sample in Enum.GetValues(typeof(ToonMatCap.Sample)))
+                    {
+                        var cap = ToonMatCap.Generate(sample);
+                        try
+                        {
+                            if (cap.GetPixel(128,128) == cap.GetPixel(128,32))
+                                throw new Exception("Flat MatCap sample: " + sample);
+                        }
+                        finally { UnityEngine.Object.DestroyImmediate(cap); }
+                    }
+                    converted.SetTexture("_MatCapMap", Texture2D.whiteTexture);
+                    converted.SetFloat("_MatCapEnabled", 1);
+                    converted.SetFloat("_MatCapBlend", 2);
+                    converted.SetFloat("_MatCapRotation", 45);
+                    converted.SetFloat("_MatCapIntensity", 0.25f);
+                    converted.SetColor("_MatCapTint", Color.green);
+                    target.SetTexture("_MatCapMask", Texture2D.blackTexture);
                     preset.Capture(converted);
                     target.SetTexture("_BaseMap",Texture2D.blackTexture);
                     target.SetColor("_BaseColor",Color.red);
                     target.SetFloat("_Cutoff",0.73f);
                     preset.ApplyTo(target);
+                    if (target.GetTexture("_MatCapMap") != Texture2D.whiteTexture ||
+                        target.GetTexture("_MatCapMask") != Texture2D.blackTexture ||
+                        target.GetFloat("_MatCapEnabled") != 1 || target.GetFloat("_MatCapBlend") != 2 ||
+                        target.GetFloat("_MatCapRotation") != 45 || target.GetFloat("_MatCapIntensity") != 0.25f ||
+                        target.GetColor("_MatCapTint") != Color.green)
+                        throw new Exception("MatCap preset mismatch or overwritten mask");
+                    if (target.GetTexture("_RampMap") != Texture2D.grayTexture || target.GetFloat("_RampStrength") != 0.75f)
+                        throw new Exception("Preset lost ramp");
                     if (target.GetFloat("_Style") != 1 || target.GetColor("_CoolColor") != Color.blue ||
                         target.GetTexture("_BaseMap") != Texture2D.blackTexture || target.GetColor("_BaseColor") != Color.red ||
                         Mathf.Abs(target.GetFloat("_Cutoff")-0.73f)>0.0001f)

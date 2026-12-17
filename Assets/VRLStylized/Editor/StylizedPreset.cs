@@ -8,6 +8,12 @@ namespace VRL.Stylized
     {
         public int version = 1;
         public int style;
+        public Texture2D rampMap;
+        public float rampStrength;
+        public Texture2D matCap;
+        public Color matCapTint = Color.white;
+        public Color darkGrade = Color.white, lightGrade = Color.white;
+        public float matCapEnabled, matCapBlend, matCapRotation, matCapIntensity = 0.5f;
         public float outlineWidth;
         public float deformationInfluence, minimumWidth = 0.5f, maximumWidth = 4;
         public Color outlineColor = new Color(0.06f,0.035f,0.08f,1);
@@ -18,6 +24,16 @@ namespace VRL.Stylized
         public float threshold, softness, ambient, highlight, tightness;
         public void Capture(Material material)
         {
+            darkGrade = material.GetColor("_DarkGrade");
+            lightGrade = material.GetColor("_LightGrade");
+            rampMap = material.GetTexture("_RampMap") as Texture2D;
+            rampStrength = material.GetFloat("_RampStrength");
+            matCap = material.GetTexture("_MatCapMap") as Texture2D;
+            matCapTint = material.GetColor("_MatCapTint");
+            matCapEnabled = material.GetFloat("_MatCapEnabled");
+            matCapBlend = material.GetFloat("_MatCapBlend");
+            matCapRotation = material.GetFloat("_MatCapRotation");
+            matCapIntensity = material.GetFloat("_MatCapIntensity");
             deformationInfluence = material.GetFloat("_DeformationInfluence");
             minimumWidth = material.GetFloat("_OutlineMinWidth"); maximumWidth = material.GetFloat("_OutlineMaxWidth");
             outlineWidth = material.GetFloat("_OutlineWidth"); outlineColor = material.GetColor("_OutlineColor");
@@ -34,6 +50,17 @@ namespace VRL.Stylized
         public void ApplyTo(Material material)
         {
             if (version != 1) throw new System.InvalidOperationException("Unsupported preset version");
+            material.SetColor("_DarkGrade", darkGrade);
+            material.SetColor("_LightGrade", lightGrade);
+            material.SetTexture("_RampMap", rampMap);
+            material.SetFloat("_RampStrength", rampMap ? rampStrength : 0);
+            // Masks follow the target mesh UVs and stay local to the material.
+            material.SetTexture("_MatCapMap", matCap);
+            material.SetColor("_MatCapTint", matCapTint);
+            material.SetFloat("_MatCapEnabled", matCap ? matCapEnabled : 0);
+            material.SetFloat("_MatCapBlend", matCapBlend);
+            material.SetFloat("_MatCapRotation", matCapRotation);
+            material.SetFloat("_MatCapIntensity", matCapIntensity);
             material.SetFloat("_DeformationInfluence",deformationInfluence);
             material.SetFloat("_OutlineMinWidth",minimumWidth); material.SetFloat("_OutlineMaxWidth",maximumWidth);
             material.SetFloat("_OutlineWidth",outlineWidth); material.SetColor("_OutlineColor",outlineColor);
