@@ -7,8 +7,13 @@ using UnityEngine.Rendering;
 
 namespace VRL.Stylized
 {
-    public sealed class StylizedModelWindow : EditorWindow
+    public sealed partial class StylizedModelWindow : EditorWindow
     {
+        internal static void EnsureGeneratedFolder()
+        {
+            if (!AssetDatabase.IsValidFolder("Assets/VRLStylized")) AssetDatabase.CreateFolder("Assets","VRLStylized");
+            if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets/VRLStylized","Generated");
+        }
         const string Folder = "Assets/VRLStylized/Generated";
         string message = "";
         [SerializeField] Material inspected;
@@ -19,10 +24,7 @@ namespace VRL.Stylized
         [SerializeField] FaceSdfEditor faceSdf = new FaceSdfEditor();
         [MenuItem("Tools/VRL/Stylized Model")]
         static void Open() => GetWindow<StylizedModelWindow>("VRL Stylized Model");
-        [SerializeField] int page;
-        [SerializeField] bool basic = true, shadows, paintPanel, normalsPanel, emissionPanel, specPanel, clothPanel, capPanel, rimPanel, outlinePanel, presets, eyes, extras;
-        readonly Vector2[] scroll = new Vector2[4];
-        static readonly string[] Pages = { "Material", "Character", "Rendering", "Lighting" };
+        [SerializeField] bool basic = true, shadows, paintPanel, normalsPanel, emissionPanel, specPanel, clothPanel, skinPanel, revealPanel, capPanel, rimPanel, outlinePanel, presets, eyes, extras;
 
         static bool Section(ref bool open, string label)
         {
@@ -42,6 +44,49 @@ namespace VRL.Stylized
             message = "";
             socketDetails = false;
             System.Array.Clear(scroll,0,scroll.Length);
+        }
+
+        static readonly string[] Views = { "Final", "Base Color", "World Normal", "Shadow", "Face SDF",
+            "Specular", "Rim Light", "UV Checker", "Emission", "Hair Shadow", "Shadow Mask" };
+        static readonly string[] Hints = {
+            "Preview all VRL Toon surfaces in Scene and Game without editing materials.",
+            "Base texture multiplied by its tint, before lighting and color simplification.",
+            "Edited world normals mapped to RGB. Look for abrupt color changes along seams.",
+            "Main light band after painted and face adjustments. White is lit. Black is shadow.",
+            "Directional face lighting inside the SDF mask. Rotate the main light. Inactive areas are black.",
+            "Stylized specular, hair highlights and cloth reflection. Black means no contribution.",
+            "Material and lighting controller rim before compositing. Screen space rim is paused.",
+            "Check the tiled base UVs. Stretched squares indicate distortion.",
+            "Surface emission before bloom. Non-emissive areas are black.",
+            "White shows stronger bangs shadow before socket lighting. Check binding and light direction.",
+            "Applied paint adjustment. Gray is neutral, black darkens and white lightens."
+        };
+        [NonSerialized] int debugView;
+        int checkerTiles = 16;
+
+        void SetView(int mode)
+        {
+            debugView = mode;
+            Shader.SetGlobalFloat("_VRLCheckerTiles",checkerTiles);
+            Shader.SetGlobalFloat("_VRLDebugView",mode);
+            SceneView.RepaintAll();
+            EditorApplication.QueuePlayerLoopUpdate();
+        }
+
+        void OnDisable()
+        {
+            if (debugView!=0) SetView(0);
+        }
+
+        void DrawDebugView()
+        {
+            EditorGUILayout.LabelField("Rendering Debug View",EditorStyles.boldLabel);
+            EditorGUI.BeginChangeCheck();
+            int next = EditorGUILayout.Popup("View",debugView,Views);
+            if (next==7) checkerTiles = EditorGUILayout.IntSlider("Tiles",checkerTiles,2,128);
+            if (EditorGUI.EndChangeCheck()) SetView(next);
+            EditorGUILayout.HelpBox(Hints[debugView],MessageType.Info);
+            EditorGUILayout.Space();
         }
 
         void OnGUI()
@@ -67,20 +112,40 @@ namespace VRL.Stylized
                 inspected = null;
                 EditorGUILayout.LabelField("Material to edit", "No Toon materials");
             }
-            page = GUILayout.Toolbar(page, Pages);
-            scroll[page] = EditorGUILayout.BeginScrollView(scroll[page]);
-            if (!string.IsNullOrEmpty(message)) EditorGUILayout.HelpBox(message,MessageType.None);
-            if (page == 3) DrawLighting();
-            else if (page == 2)
+            Navigation();
+            if (debugView!=0)
             {
-                EditorGUILayout.HelpBox("These controls affect all characters on the active URP renderer.",MessageType.Info);
-                if (GUILayout.Button("Enable VRL Rendering in URP"))
-                    message = OutlineSetup.Install();
-                DrawDepthOfField();
-                OutlineSetup.DrawInnerSettings();
+                EditorGUILayout.BeginHorizontal(EditorStyles.helpBox);
+                GUILayout.Label("Debug · "+Views[debugView],EditorStyles.boldLabel);
+                if (GUILayout.Button("Return to Final")) SetView(0);
+                EditorGUILayout.EndHorizontal();
             }
-            else if (page == 1)
+            if (query.Length>0 || favorites) { Results(); return; }
+            int index=(int)workspace;
+            scroll[index]=EditorGUILayout.BeginScrollView(scroll[index]);
+            EditorGUILayout.LabelField(Help[index],EditorStyles.wordWrappedMiniLabel);
+            if (!string.IsNullOrEmpty(message)) EditorGUILayout.HelpBox(message,MessageType.None);
+            if (workspace==Tab.Lighting) DrawLighting();
+            else if (workspace==Tab.Rendering)
             {
+                DrawDebugView();
+                if (GUILayout.Button("Enable VRL Rendering in URP")) message=OutlineSetup.Install();
+                DrawDepthOfField();
+                EditorGUILayout.Space();
+                effect=EditorGUILayout.Popup("Renderer effects",effect,Effects);
+                EditorGUILayout.HelpBox("Shared by all cameras on the configured renderer.",MessageType.None);
+                OutlineSetup.DrawInnerSettings(effect);
+            }
+            else if (workspace==Tab.Performance) DrawPerformanceTools();
+            else if (workspace==Tab.Presets)
+            {
+                DrawCharacterTools();
+                if (inspected) DrawMaterialPresets(materials);
+            }
+            else if (workspace==Tab.Setup)
+            {
+                DrawSetupStatus();
+                DrawCharacterTools();
                 EditorGUILayout.LabelField("Model Setup", EditorStyles.boldLabel);
                 EditorGUILayout.HelpBox("Choose a scene root. Apply Toon once to convert opaque and cutout materials. Transparent slots are skipped. Normal and metallic maps are not transferred.",MessageType.Info);
                 using (new EditorGUI.DisabledScope(Renderers().Count == 0))
@@ -92,28 +157,35 @@ namespace VRL.Stylized
                     if (GUILayout.Button("Toon")) SwitchStyle(0);
                     if (GUILayout.Button("Cool / Warm")) SwitchStyle(1);
                     EditorGUILayout.EndHorizontal();
+                    if (GUILayout.Button("Open Before / After")) SplitComparisonWindow.Open(Renderers());
+                    EditorGUILayout.HelpBox("Drag across the preview to compare original and edited Toon materials. Reopen to change the target.", MessageType.None);
                     if (GUILayout.Button("Restore originals and end comparison")) Restore();
                 }
+                if (Section(ref extras,"Additional Tools") && GUILayout.Button("Create Toon demo (sphere + light)")) CreateDemo();
+                if (inspected && GUILayout.Button("Edit Material")) Navigate(Tab.Material);
+            }
+            else if (workspace==Tab.Character)
+            {
                 if (inspected)
                 {
                     EditorGUILayout.HelpBox("Choose the face material above. Face and socket settings affect all objects using it.",MessageType.None);
                     if (Section(ref eyes,"Eye Socket Lighting")) DrawSocketColors(inspected);
                     faceSdf.Draw(inspected, Renderers());
                 }
-                if (Section(ref extras,"Additional Tools"))
-                {
+                else DrawMissingMaterial();
+                using (new EditorGUI.DisabledScope(Renderers().Count==0))
                     if (GUILayout.Button("Enable animation-driven outlines on selected models")) EnableDynamicOutlines();
-                    if (GUILayout.Button("Create Toon demo (sphere + light)")) CreateDemo();
-                }
             }
             else if (inspected) DrawMaterials(materials);
-            else
-            {
-                EditorGUILayout.HelpBox("Choose a character root and open Character to apply Toon. To edit a Toon asset directly, clear the target and select the material in Project.",MessageType.Info);
-                if (GUILayout.Button("Open Character Setup")) { page = 1; Repaint(); }
-            }
+            else DrawMissingMaterial();
             EditorGUILayout.EndScrollView();
         }
+        void DrawMissingMaterial()
+        {
+            EditorGUILayout.HelpBox("Choose a scene root and apply Toon in Setup, or clear the target and select a Toon material in Project.",MessageType.Info);
+            if (GUILayout.Button("Open Setup")) Navigate(Tab.Setup);
+        }
+
         [SerializeField] Camera focusCamera;
         [SerializeField] bool focusOpen;
 
@@ -387,6 +459,7 @@ namespace VRL.Stylized
         void DrawSocketColors(Material target)
         {
             EditorGUILayout.HelpBox("Optional. Use two distinct UV regions on this material. Leave Socket fill at zero for painted eyes.",MessageType.Info);
+            if (GUILayout.Button("Open UV Region Picker")) UVRegionPicker.Open(target,Renderers(),true);
             socketDetails = EditorGUILayout.Foldout(socketDetails, "Socket UV regions", true);
             EditorGUI.BeginChangeCheck();
             var color = EditorGUILayout.ColorField("Socket base color", target.GetColor("_SocketColor"));
@@ -610,6 +683,101 @@ namespace VRL.Stylized
             names[0] = "Choose a mesh...";
             for (int i=0;i<sources.Count;i++) names[i+1] = (i+1) + ". " + sources[i].name;
             return names;
+        }
+
+        void DrawReveal(Material m)
+        {
+            EditorGUILayout.HelpBox("Enable Rendering > Hair Transparency. Set the fringe material to Bangs, then select a separate eyebrow material and choose Feature. Only overlapping pixels are blended.",MessageType.Info);
+            EditorGUI.BeginChangeCheck();
+            int role = EditorGUILayout.Popup("Role",Mathf.RoundToInt(m.GetFloat("_BrowRole")),new[]{"Off","Bangs","Feature"});
+            string maskSlot = role == 2 ? "_FeatureMask" : "_BrowMask";
+            var mask = m.GetTexture(maskSlot) as Texture2D;
+            float opacity = m.GetFloat("_BrowOpacity"), gap = m.GetFloat("_BrowDistance"), fade = m.GetFloat("_BrowFade");
+            Color tint = m.GetColor("_BrowTint");
+            int source = Mathf.RoundToInt(m.GetFloat("_BrowSource"));
+            Vector4 a = m.GetVector("_BrowUV0"), b = m.GetVector("_BrowUV1");
+            if (role == 1)
+            {
+                opacity = EditorGUILayout.Slider("Feature Visibility",opacity,0,1);
+                EditorGUILayout.HelpBox("Use white on the bangs and black on the rest of the hair. Empty includes the entire material.",MessageType.None);
+            }
+            if (role == 2)
+            {
+                source = EditorGUILayout.Popup("Feature Source",source,new[]{"UV Regions","Painted Mask","Dedicated Mesh"});
+                if (source == 0)
+                {
+                    if (GUILayout.Button("Open UV Region Picker")) UVRegionPicker.Open(m,Renderers(),false);
+                    a = EditorGUILayout.Vector4Field("Brow A",a);
+                    b = EditorGUILayout.Vector4Field("Brow B",b);
+                    if ((a.z<=a.x || a.w<=a.y) && (b.z<=b.x || b.w<=b.y))
+                        EditorGUILayout.HelpBox("Empty regions reveal nothing. Set the bounds or choose Painted Mask.",MessageType.Warning);
+                }
+                if (source == 1)
+                {
+                    mask = MaskField(mask,"BrowMask",0);
+                    if (!mask) EditorGUILayout.HelpBox("Assign a mask with white brows on black. Reveal is disabled until a mask is assigned.",MessageType.Warning);
+                }
+                if (source == 2) EditorGUILayout.HelpBox("Only for a material used exclusively by eyebrow geometry. Never use on a shared face material.",MessageType.Warning);
+                tint = EditorGUILayout.ColorField("Feature Tint",tint);
+                gap = EditorGUILayout.Slider("Maximum Gap",gap,0.001f,0.5f);
+                fade = EditorGUILayout.Slider("Side Fade",fade,0,1);
+            }
+            if (role == 1) mask = MaskField(mask,"BangsMask",0);
+            if (!EditorGUI.EndChangeCheck()) return;
+            Undo.RecordObject(m,"Edit Hair Transparency");
+            m.SetFloat("_BrowSource",source);
+            m.SetVector("_BrowUV0",a);
+            m.SetVector("_BrowUV1",b);
+            m.SetFloat("_BrowRole",role);
+            m.SetFloat("_BrowOpacity",opacity);
+            m.SetFloat("_BrowDistance",gap);
+            m.SetFloat("_BrowFade",fade);
+            m.SetColor("_BrowTint",tint);
+            m.SetTexture(maskSlot,mask);
+            MarkMaterial(m);
+        }
+
+        static void MarkMaterial(Material m)
+        {
+            EditorUtility.SetDirty(m);
+            SceneView.RepaintAll();
+        }
+
+        static void DrawSkin(Material m)
+        {
+            EditorGUI.BeginChangeCheck();
+            bool active = EditorGUILayout.Toggle("Enable Skin Shading",m.GetFloat("_SkinEnabled") > 0.5f);
+            var mask = m.GetTexture("_SkinMask") as Texture2D;
+            var thin = m.GetTexture("_SkinThinMap") as Texture2D;
+            float wrap = m.GetFloat("_SkinScatter"), width = m.GetFloat("_SkinWidth"), back = m.GetFloat("_SkinTransmission");
+            Color tint = m.GetColor("_SkinWarmth");
+            if (active)
+            {
+                EditorGUILayout.HelpBox("Rotate the key to the side to inspect warm shadow transitions. Move it behind the character for edge transmission. This is a stylized approximation.",MessageType.Info);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button("Soft Face")) { wrap=0.12f; width=0.35f; back=0.15f; GUI.changed=true; }
+                    if (GUILayout.Button("Body")) { wrap=0.22f; width=0.5f; back=0.4f; GUI.changed=true; }
+                    if (GUILayout.Button("Ears")) { wrap=0.25f; width=0.6f; back=1.3f; GUI.changed=true; }
+                }
+                tint = EditorGUILayout.ColorField("Scattering Tint",tint);
+                wrap = EditorGUILayout.Slider("Diffuse Wrap",wrap,0,1);
+                width = EditorGUILayout.Slider("Wrap Width",width,0.02f,1);
+                back = EditorGUILayout.Slider("Backlight Strength",back,0,2);
+                thin = (Texture2D)EditorGUILayout.ObjectField("Thin Areas (R)",thin,typeof(Texture2D),false);
+                EditorGUILayout.HelpBox("Thin Areas controls backlight only. Paint ears white and thick areas black. Skin Mask below controls both effects. Empty maps are white.",MessageType.None);
+                mask = MaskField(mask,"SkinMask",255);
+            }
+            if (!EditorGUI.EndChangeCheck()) return;
+            Undo.RecordObject(m,"Edit Skin Shading");
+            m.SetFloat("_SkinEnabled",active ? 1 : 0);
+            m.SetColor("_SkinWarmth",tint);
+            m.SetFloat("_SkinScatter",wrap);
+            m.SetFloat("_SkinWidth",width);
+            m.SetFloat("_SkinTransmission",back);
+            m.SetTexture("_SkinMask",mask);
+            m.SetTexture("_SkinThinMap",thin);
+            MarkMaterial(m);
         }
 
         static void DrawCloth(Material m)
@@ -905,6 +1073,8 @@ namespace VRL.Stylized
             if (shadows && inspected.GetFloat("_Style") < 0.5f) ToonRamp.Draw(inspected);
             if (Section(ref emissionPanel,"Emission")) DrawEmission(inspected);
             if (Section(ref specPanel,"Stylized Specular")) DrawSpecular(inspected);
+            if (Section(ref skinPanel,"Skin Shading")) DrawSkin(inspected);
+            if (Section(ref revealPanel,"Hair Transparency")) DrawReveal(inspected);
             if (Section(ref clothPanel,"Cloth Shading")) DrawCloth(inspected);
             if (Section(ref capPanel,"MatCap")) ToonMatCap.Draw(inspected);
             DrawHair(inspected);
@@ -938,7 +1108,10 @@ namespace VRL.Stylized
                     EditorUtility.SetDirty(inspected); SceneView.RepaintAll();
                 }
             }
-            if (!Section(ref presets,"Presets & Batch Actions")) return;
+        }
+        void DrawMaterialPresets(List<Material> materials)
+        {
+            if (!Section(ref presets,"Material Presets & Batch Actions")) return;
             if (GUILayout.Button("Apply Graphic Toon look to selected materials"))
             {
                 Undo.RecordObjects(materials.ToArray(), "Apply Graphic Toon look");
@@ -1069,7 +1242,7 @@ namespace VRL.Stylized
         {
             Shader shader = Shader.Find("VRL/Stylized Toon");
             if (shader == null) { message = "Toon shader not found. Check the Console for import errors."; return; }
-            if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets/VRLStylized", "Generated");
+            EnsureGeneratedFolder();
             int changed = 0, skipped = 0;
             var converted = new Dictionary<Material, Material>();
             Undo.IncrementCurrentGroup(); int group = Undo.GetCurrentGroup(); Undo.SetCurrentGroupName("Apply VRL Toon");

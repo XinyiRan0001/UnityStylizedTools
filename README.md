@@ -2,38 +2,49 @@
 
 An artist-facing toolkit for shading stylized characters in Unity URP. Convert a scene model to Toon materials, paint where shadows fall, shape the highlights on hair and fabric, and compare the result with the original materials under the same lights.
 
-![Toon-shaded character in Unity Scene view alongside the VRL Stylized Model editor](docs/images/stylized-model-preview.png)
+![ character in Unity Scene view](docs/images/stylized-model-preview1.png)
+![Toon-shaded character in Unity Scene view alongside the VRL Stylized Model editor](docs/images/stylized-model-preview2.png)
 
 **[Quick start](#quick-start)** · **[Character workflow](#character-workflow)** · **[Detailed guide](docs/usage.md)** · **[Validation](#validation)**
 
 ## Quick start
 
-The repository contains source folders for an existing Unity project. The development target is **Unity 6000.3.11f1** with **URP and Core 17.3** and Render Graph enabled. Other versions have not been verified.
+The toolkit targets **Unity 6000.3** with **URP 17.3** and Render Graph. Use one installation per project. Existing Assets installations can stay in place. Keep the original .meta files and any generated materials when upgrading.
 
-1. Copy [Assets/VRLStylized](Assets/VRLStylized) into your project at `Assets/VRLStylized`, including the `.meta` files. Keep this path so the editor can create generated materials.
+1. Open **Window → Package Manager**. Choose **Install package from tarball** and select [com.vrl.stylized-0.1.0.tgz](dist/com.vrl.stylized-0.1.0.tgz), or **Install package from disk** and select [package.json](Assets/VRLStylized/package.json) in a separate checkout. The package declares its URP and Collections dependencies.
 2. Wait for Unity to finish compiling, then open **Tools → VRL → Stylized Model**.
-3. Select a character root in the Hierarchy and click **Use selected model**. In **Character**, click **Apply Toon to selected models**.
+3. Select a character root in the Hierarchy and click **Use selected model**. In **Setup**, click **Apply Toon to selected models**.
 4. Choose a garment under **Material to edit**. Open **Material → Cloth Shading**, enable it and try **Silk**. Rotate the directional light to see the highlight move across folds.
-5. In **Character**, switch between **Original**, **Toon** and **Cool / Warm** to compare the same model. Save the scene to keep the assignments and backup records.
+5. Choose **Setup → Open Before / After** and drag the divider across the model. Use **Pause** to compare a single animation pose. See [Live Before / After](docs/usage.md#live-before--after) for camera and display controls.
+6. In **Setup**, switch between **Original**, **Toon** and **Cool / Warm** to compare the same model. Save the scene to keep the assignments and backup records.
 
-**Trying it without a character?** Open **Character → Additional Tools → Create Toon demo** in a test scene. The tool adds a sphere, floor and directional light. Existing scene lights also contribute.
+**Package sample** — Import **Toon Material Studio** under Samples in Package Manager. Open MaterialStudio.unity and select the studio root to explore three materials.
+
+**Trying it without a character?** Open **Setup → Additional Tools → Create Toon demo** in a test scene. The tool adds a sphere, floor and directional light. Existing scene lights also contribute.
 
 For screen-space effects, click **Rendering → Enable VRL Rendering in URP** once. This updates renderer assets in the active pipeline. Enable individual effects on the renderer your camera uses, then choose **File → Save Project**. Base Toon shading works independently of this step.
 
 ## Character workflow
 
+The **UV Region Picker** lets you place eyebrow and eye socket regions on the base texture using a box or a UV island. See the [picker guide](docs/usage.md#uv-region-picker).
+
+Search tools by name or keyword and click **Pin** to keep them in **Favorites**. **Reset** returns to Setup without editing model settings.
+
 The pinned **Target model** stays active while you select a light or camera. **Clear target** returns to the current selection. The **Material to edit** menu includes mesh names to help distinguish similar material slots.
 
 | Tab | What you can control |
 | --- | --- |
-| **Material** | Toon and Cool / Warm shading, ramps, painted shadows, shading normals, stylized highlights, cloth, hair, MatCap, emission, rim light, outline width and presets |
-| **Character** | Model conversion, before-and-after comparison, eye socket lighting, Face SDF calibration, bangs shadow baking and animation-driven outlines |
-| **Rendering** | Inner and outer outlines, normal smoothing, screen-space rim light, contact shadows, bloom, color grading and camera depth of field |
+| **Setup** | [Compatibility checks](docs/usage.md#model-compatibility-checker), conversion, comparison and demo |
+| **Material** | Toon and Cool / Warm shading, [Custom Toon Ramp Editor](docs/usage.md#toon-light-ramps), painted shadows, shading normals, stylized highlights, cloth, hair, MatCap, emission, rim light, outline width |
+| **Character** | Eye socket lighting, Face SDF calibration, dynamic and baked hair shadows and animation-driven outlines |
+| **Presets** | [Character presets](docs/usage.md#character-preset-manager), material styles and batch actions |
+| **Performance** | [Shader Performance Analyzer](docs/usage.md#shader-performance-analyzer), [Shader Feature Optimization](docs/usage.md#shader-feature-optimization) |
+| **Rendering** | [Rendering Debug View](docs/usage.md#rendering-debug-view), Inner and outer outlines, normal smoothing, screen-space rim light, contact shadows, bloom, color grading and camera depth of field |
 | **Lighting** | Scene key light, Toon fill and rim lights, plus Studio, Daylight, Sunset and Night presets |
 
 ### Shape facial shadows
 
-Select the face material and open **Character → Face shading**. Choose the face mesh in a neutral pose. Calibrate from the eye sockets or assign two eye bones or markers. Generate the Face SDF, then choose the hair material under **Bangs Shadow** and bake the mask. Rotate the key light to check the shadow direction.
+Select the face material and open **Character → Face shading**. Choose the face mesh in a neutral pose. Calibrate from the eye sockets or assign two eye bones or markers. Generate the Face SDF, then choose the hair material under **Bangs Shadow** and select **Dynamic → Bind Dynamic Hair** or bake a static mask. Rotate the key light to check the shadow direction.
 
 The head frame follows the character. The baked fringe silhouette stays fixed relative to the head. Rebuild it after changing the hairstyle or calibration. The [face setup guide](docs/usage.md#face-sdf-shading) covers UV layouts, head anchors and projection bounds.
 
@@ -74,7 +85,3 @@ Renderer settings can affect multiple characters. **Character Only** color gradi
 Run **Tools → VRL → Validate Toon shader**. Look for `VRL_TOON_VALIDATION_PASSED` in the Console. The [validation script](Assets/VRLStylized/Editor/StylizedValidation.cs) checks material conversion, preset behavior, pass ordering and representative shader compilation. For Unity batch mode, use `-executeMethod VRL.Stylized.StylizedValidation.Run`.
 
 For a visual check, rotate the main light, compare original and Toon materials, then inspect the character in motion. Verify the face projection and painted masks on each new model.
-
-## Optional mirror experiment
-
-[Assets/VRLMirror](Assets/VRLMirror) is a separate editor-only Unified Ray Tracing experiment. **Tools → VRL → Mirror Preview** displays a static cube and an analytic mirror. The character toolkit does not depend on this folder.

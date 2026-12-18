@@ -8,6 +8,7 @@ namespace VRL.Stylized
     internal sealed class FaceSdfEditor
     {
         [SerializeField] bool expanded;
+        internal void Open(bool show,bool hair) { expanded=show; bangs.Open(hair); }
         Renderer selected;
         Material selectedMaterial;
         Transform head, eyeA, eyeB, upReference;

@@ -95,6 +95,23 @@ Shader "VRL/Stylized Toon"
         [NoScaleOffset] _GlowMap("Emission Map (RGB)", 2D) = "white" {}
         _GlowPower("Emission Intensity", Range(0,8)) = 2
         _GlowContribution("Bloom Contribution", Range(0,2)) = 1
+        [Enum(Off,0,Bangs,1,Feature,2)] _BrowRole("Hair Transparency Role", Float) = 0
+        [Enum(UVRegions,0,Mask,1,DedicatedMesh,2)] _BrowSource("Feature Source", Float) = 0
+        _BrowUV0("Feature A UV min and max", Vector) = (0,0,0,0)
+        _BrowUV1("Feature B UV min and max", Vector) = (0,0,0,0)
+        [NoScaleOffset] _FeatureMask("Feature Mask (R)", 2D) = "black" {}
+        [NoScaleOffset] _BrowMask("Bangs Mask (R)", 2D) = "white" {}
+        _BrowOpacity("Visibility through Bangs", Range(0,1)) = 0.65
+        _BrowDistance("Maximum Gap", Range(0.001,0.5)) = 0.08
+        _BrowTint("Feature Tint", Color) = (1,1,1,1)
+        _BrowFade("Side Fade", Range(0,1)) = 0.5
+        [ToggleUI] _SkinEnabled("Enable Skin Shading", Float) = 0
+        [NoScaleOffset] _SkinMask("Skin Mask (R)", 2D) = "white" {}
+        _SkinWarmth("Scattering Tint", Color) = (1,0.38,0.25,1)
+        _SkinScatter("Diffuse Wrap", Range(0,1)) = 0.18
+        _SkinWidth("Wrap Width", Range(0.02,1)) = 0.45
+        _SkinTransmission("Backlight Strength", Range(0,2)) = 0.4
+        [NoScaleOffset] _SkinThinMap("Thin Areas (R)", 2D) = "white" {}
         [ToggleUI] _ClothEnabled("Enable Cloth Shading", Float) = 0
         _ClothTint("Fiber Tint", Color) = (1,0.95,0.9,1)
         _ClothSheen("Edge Sheen", Range(0,2)) = 0.35
@@ -147,6 +164,8 @@ Shader "VRL/Stylized Toon"
         TEXTURE2D(_RampMap); SAMPLER(sampler_RampMap);
         TEXTURE2D(_FaceSDF);
         TEXTURE2D(_FringeMap);
+        TEXTURE2D(_VRLLiveFringe);
+        float _VRLDebugView, _VRLCheckerTiles;
         // Optional per-renderer head frame. Width and height are stored in w.
         float4 _VRLRigFill, _VRLRigRim, _VRLRigFillAxis, _VRLRigRimAxis;
         float4 _VRLHeadCenter, _VRLHeadForward, _VRLHeadRight;
@@ -155,6 +174,10 @@ Shader "VRL/Stylized Toon"
         TEXTURE2D(_GlowMap);
         TEXTURE2D(_PaintMap);
         TEXTURE2D(_EditMask);
+        TEXTURE2D(_SkinMask);
+        TEXTURE2D(_SkinThinMap);
+        TEXTURE2D(_FeatureMask);
+        TEXTURE2D(_BrowMask);
         TEXTURE2D(_ClothMask);
         TEXTURE2D(_SpecMask);
         TEXTURE2D(_HairMask); SAMPLER(sampler_HairMask);
@@ -162,6 +185,11 @@ Shader "VRL/Stylized Toon"
         CBUFFER_START(UnityPerMaterial)
         float4 _GlowColor;
         float _GlowEnabled, _GlowPower, _GlowContribution;
+        float _BrowSource;
+        float4 _BrowUV0, _BrowUV1;
+        float4 _BrowTint, _SkinWarmth;
+        float _BrowRole, _BrowOpacity, _BrowDistance, _BrowFade;
+        float _SkinEnabled, _SkinScatter, _SkinWidth, _SkinTransmission;
         float4 _ClothTint;
         float _ClothEnabled, _ClothSheen, _ClothGloss, _ClothRoughness, _ClothStretch, _ClothAngle;
         float4 _SpecTint;
@@ -327,7 +355,9 @@ Shader "VRL/Stylized Toon"
             // Trace toward the light on the head plane. A high light moves the shadow down.
             float2 ray = float2(dot(lightDir,r),dot(lightDir,up));
             float2 uv = p + 0.5 + ray * _FringeDistance * size.x / size + float2(0,_FringeDrop);
-            float coverage = SAMPLE_TEXTURE2D_LOD(_FringeMap,sampler_LinearClamp,uv,_FringeSoftness).r;
+            float coverage = _VRLHeadCenter.w > 0.5
+                ? SAMPLE_TEXTURE2D_LOD(_VRLLiveFringe,sampler_LinearClamp,uv,_FringeSoftness).r
+                : SAMPLE_TEXTURE2D_LOD(_FringeMap,sampler_LinearClamp,uv,_FringeSoftness).r;
             float bounds = 1 - smoothstep(0.47,0.5,max(abs(uv.x-0.5),abs(uv.y-0.5)));
             float forehead = smoothstep(-0.18,-0.04,p.y) * (1-smoothstep(0.35,0.46,abs(p.x)));
             float front = smoothstep(-0.25,-0.09,dot(d,f)/size.x);
@@ -509,6 +539,15 @@ Shader "VRL/Stylized Toon"
                 UNITY_SETUP_INSTANCE_ID(i);
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float3 albedo = Base(i).rgb;
+                int debugMode = (int)_VRLDebugView;
+                if (debugMode == 1) return float4(albedo,1);
+                if (debugMode == 7)
+                {
+                    float2 cell = floor(i.uv * max(1,_VRLCheckerTiles));
+                    float checker = frac((cell.x+cell.y)*0.5)*2;
+                    return float4(lerp(float3(0.03,0.05,0.09),float3(0.8,0.87,1),checker),1);
+                }
+                if (debugMode == 8) return float4(GlowRadiance(i.uv),1);
                 float socket = SocketWeight(i.uv);
                 float luminance = dot(albedo,float3(0.2126,0.7152,0.0722));
                 albedo = max(lerp(luminance.xxx,albedo,_Saturation),0);
@@ -518,7 +557,9 @@ Shader "VRL/Stylized Toon"
                 float3 flatColor = pow(round(displayColor*(steps-1))/(steps-1),2.2);
                 albedo = lerp(albedo,flatColor,_TextureSimplify);
                 float3 n = EditedNormal(normalize(i.normalWS),i.positionWS,i.uv);
+                if (debugMode == 2) return float4(n*0.5+0.5,1);
                 float paint = PaintedLight(i.uv);
+                if (debugMode == 10) return float4((paint*0.5+0.5).xxx,1);
                 float3 view = GetWorldSpaceNormalizeViewDir(i.positionWS);
                 float3 ambientTint = _Style > 0.5 ? _CoolColor.rgb : _ShadowTint.rgb;
                 float3 color = albedo * ambientTint * max(SampleSH(n),0) * _AmbientStrength;
@@ -529,6 +570,7 @@ Shader "VRL/Stylized Toon"
                 #endif
                 Light main = GetMainLight(shadowCoord);
                 float4 face = FaceBand(i.positionWS,i.uv,main.direction);
+                if (debugMode == 4) return float4((face.x*face.y).xxx,1);
                 float cleanMask = face.y * _FaceClean;
                 // Lift received key shadows only. Keep the true light for separate highlights.
                 Light diffuseKey = main;
@@ -576,7 +618,8 @@ Shader "VRL/Stylized Toon"
                 color += ShadeLight(diffuseKey,n,view,albedo,true,layeredFace,facePalette,cloth,paint);
                 float rim = pow(1-saturate(dot(n,view)),_RimPower);
                 rim = smoothstep(0.25,0.65,rim) * saturate(dot(n,main.direction)*0.5+0.5);
-                color += _RimColor.rgb * _RimStrength * rim * main.color * main.shadowAttenuation;
+                float3 rimLight = _RimColor.rgb * _RimStrength * rim * main.color * main.shadowAttenuation;
+                color += rimLight;
                 InputData inputData = (InputData)0;
                 inputData.positionWS = i.positionWS;
                 inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.positionCS);
@@ -603,13 +646,33 @@ Shader "VRL/Stylized Toon"
                     color = lerp(color, result, saturate(mask * _MatCapIntensity));
                 }
                 float lit = smoothstep(_Threshold-_Softness, _Threshold+_Softness, dot(n, main.direction));
-                color *= lerp(_DarkGrade.rgb, _LightGrade.rgb, lerp(PaintBand(lit,paint),face.x,layeredFace.y) * diffuseKey.shadowAttenuation);
+                float keyBand = lerp(PaintBand(lit,paint),face.x,layeredFace.y) * diffuseKey.shadowAttenuation;
+                if (debugMode == 3)
+                {
+                    float cleanBand = lerp(1,face.x * (_Style > 0.5 ? 1 : attenuation),_FaceStrength);
+                    return float4(lerp(keyBand,cleanBand,cleanMask).xxx,1);
+                }
+                color *= lerp(_DarkGrade.rgb, _LightGrade.rgb, keyBand);
                 // Composite a single SDF boundary over the face, before independent socket lighting.
                 float3 grade = lerp(_DarkGrade.rgb, _LightGrade.rgb, face.x);
                 float3 palette = lerp(faceBright * _LightGrade.rgb, facePalette * grade, _FaceStrength);
                 float3 fill = max(float3(unity_SHAr.w,unity_SHAg.w,unity_SHAb.w),0) * _AmbientStrength * ambientTint;
                 float3 clean = albedo * (palette * main.color * main.distanceAttenuation + fill);
                 color = lerp(color, clean, cleanMask);
+                UNITY_BRANCH if (_SkinEnabled > 0.5)
+                {
+                    // Follow the authored face boundary instead of restoring facial mesh shadows.
+                    float field = lerp(bodyField,face.z,face.y);
+                    float wrap = 1 - smoothstep(0,_SkinWidth,abs(field)*2);
+                    float area = SAMPLE_TEXTURE2D(_SkinMask,sampler_LinearRepeat,i.uv).r;
+                    float thin = SAMPLE_TEXTURE2D(_SkinThinMap,sampler_LinearRepeat,i.uv).r;
+                    float back = saturate(-dot(n,main.direction));
+                    float edge = 1 - saturate(dot(n,view));
+                    float transmission = thin * _SkinTransmission * back * edge * edge;
+                    float scatter = _SkinScatter * wrap * lerp(main.shadowAttenuation,1,cleanMask);
+                    color += area * albedo * _SkinWarmth.rgb * main.color * main.distanceAttenuation *
+                             (scatter + transmission) * (1-saturate(-paint));
+                }
                 if (_TerminatorWidth > 0)
                 {
                     // Follow the light field, independent of painted texture or mesh outlines.
@@ -621,8 +684,9 @@ Shader "VRL/Stylized Toon"
                     float edgeWeight = lerp(ShadowLine(field, bodySlope), ShadowLine(face.z, face.w) * _FaceStrength, face.y);
                     color = lerp(color, _TerminatorColor.rgb, edgeWeight * (1-abs(paint)) * _TerminatorOpacity * saturate(_TerminatorWidth));
                 }
+                float3 highlight = 0;
                 UNITY_BRANCH if (_HairEnabled > 0.5)
-                    color += HairHighlight(n, view, main, i.uv, i.positionWS);
+                    highlight = HairHighlight(n, view, main, i.uv, i.positionWS);
                 else if (_StylizedSpecular > 0.5)
                 {
                     // Distance between unit directions gives a linear size control near the peak.
@@ -631,10 +695,12 @@ Shader "VRL/Stylized Toon"
                     float spot = 1 - smoothstep(_SpecSize-feather, _SpecSize+feather, d);
                     float mask = SAMPLE_TEXTURE2D(_SpecMask, sampler_LinearRepeat, i.uv).r;
                     float visible = smoothstep(0, 0.12, dot(n,main.direction)) * main.shadowAttenuation;
-                    color += _SpecTint.rgb * main.color * (spot * mask * visible * main.distanceAttenuation * _SpecIntensity * (1-cloth));
+                    highlight = _SpecTint.rgb * main.color * (spot * mask * visible * main.distanceAttenuation * _SpecIntensity * (1-cloth));
                 }
                 UNITY_BRANCH if (_ClothEnabled > 0.5 && _HairEnabled < 0.5)
-                    color += cloth * ClothReflection(n,view,albedo,main,i.positionWS,i.uv);
+                    highlight += cloth * ClothReflection(n,view,albedo,main,i.positionWS,i.uv);
+                if (debugMode == 5) return float4(highlight,1);
+                color += highlight;
                 // Apply art-directed lights after clean face shading, before bangs and socket compositing.
                 if (_VRLRigFill.w > 0)
                 {
@@ -642,16 +708,21 @@ Shader "VRL/Stylized Toon"
                     float shadowWeight = 1 - 0.75 * saturate(dot(n,main.direction)) * main.shadowAttenuation;
                     color += albedo * _VRLRigFill.rgb * wrap * shadowWeight;
                 }
+                float3 rigRim = 0;
                 if (_VRLRigRim.w > 0)
                 {
                     float facing = saturate(dot(n,view));
                     float width = _VRLRigRimAxis.w;
                     float feather = max(0.001,max(0.5*fwidth(facing),width * _VRLRigFillAxis.w));
                     float edge = 1 - smoothstep(width-feather,width+feather,facing);
-                    color += _VRLRigRim.rgb * edge * smoothstep(-0.1,0.65,dot(n,_VRLRigRimAxis.xyz));
+                    rigRim = _VRLRigRim.rgb * edge * smoothstep(-0.1,0.65,dot(n,_VRLRigRimAxis.xyz));
                 }
+                if (debugMode == 6) return float4(rimLight*(1-cleanMask)+rigRim,1);
+                color += rigRim;
                 float fringe = FringeShadow(i.positionWS,main.direction);
-                color *= lerp(float3(1,1,1), _FringeTint.rgb, fringe * _FringeStrength * saturate(main.distanceAttenuation));
+                float fringeWeight = fringe * _FringeStrength * saturate(main.distanceAttenuation);
+                if (debugMode == 9) return float4(fringeWeight.xxx,1);
+                color *= lerp(float3(1,1,1), _FringeTint.rgb, fringeWeight);
                 if (socket > 0) color = lerp(color, SocketLighting(frac(i.uv), main.direction), socket);
                 UNITY_BRANCH if (_ArtPreview > 0.5)
                 {
@@ -789,6 +860,65 @@ Shader "VRL/Stylized Toon"
                 // Keep depth even when this material only casts onto its neighbors.
                 float facing = saturate(dot(normalize(i.normalWS),_MainLightPosition.xyz));
                 return float4(depth, _ContactReceive, protect, facing);
+            }
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "BangsCover"
+            Tags { "LightMode"="VRLBangsCover" }
+            Cull [_Cull] ZWrite Off ZTest LEqual
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Cover
+            #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
+            float4 Cover(Varyings i):SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(i);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                clip(0.25-abs(_BrowRole-1));
+                Base(i);
+                float mask = SAMPLE_TEXTURE2D(_BrowMask,sampler_LinearRepeat,i.uv).r;
+                return float4(-TransformWorldToView(i.positionWS).z,mask*_BrowOpacity,0,1);
+            }
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "BrowReveal"
+            Tags { "LightMode"="VRLBrowReveal" }
+            Cull [_Cull] ZWrite Off ZTest Greater
+            Blend SrcAlpha OneMinusSrcAlpha
+            ColorMask RGB
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment Reveal
+            #pragma multi_compile_instancing
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
+            TEXTURE2D_X(_VRLBangsCover);
+            bool InsideFeature(float2 p, float4 rect)
+            {
+                return all(p >= rect.xy) && all(p < rect.zw);
+            }
+            half4 Reveal(Varyings i):SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(i);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                clip(_BrowRole-1.5);
+                float2 cover = LOAD_TEXTURE2D_X(_VRLBangsCover,uint2(i.positionCS.xy)).rg;
+                clip(cover.y-0.0001);
+                float gap = -TransformWorldToView(i.positionWS).z - cover.x;
+                clip(_BrowDistance-gap);
+                float4 base = Base(i);
+                float2 uv = frac(i.uv);
+                if (_BrowSource < 0.5 && !InsideFeature(uv,_BrowUV0) && !InsideFeature(uv,_BrowUV1)) discard;
+                float mask = abs(_BrowSource-1) < 0.5 ? SAMPLE_TEXTURE2D(_FeatureMask,sampler_LinearRepeat,i.uv).r : 1;
+                float3 facing = _VRLHeadRight.w > 0 ? _VRLHeadForward.xyz : normalize(i.normalWS);
+                float front = dot(facing,GetWorldSpaceNormalizeViewDir(i.positionWS));
+                float fade = smoothstep(0,max(0.001,_BrowFade),front);
+                float a = cover.y * mask * fade * (1-smoothstep(_BrowDistance*0.75,_BrowDistance,gap));
+                return half4(base.rgb*_BrowTint.rgb,saturate(a));
             }
             ENDHLSL
         }

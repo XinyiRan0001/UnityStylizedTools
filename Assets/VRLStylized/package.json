@@ -1,0 +1,21 @@
+{
+  "name": "com.vrl.stylized",
+  "version": "0.1.0",
+  "displayName": "VRL Stylized Character Tools",
+  "unity": "6000.3",
+  "description": "Character shading, lighting, material presets and performance tools for Unity URP. Open Tools > VRL > Stylized Model.",
+  "dependencies": {
+    "com.unity.render-pipelines.universal": "17.3.0",
+    "com.unity.collections": "2.6.8",
+    "com.unity.modules.animation": "1.0.0",
+    "com.unity.modules.physics": "1.0.0",
+    "com.unity.modules.imgui": "1.0.0"
+  },
+  "samples": [
+    {
+      "displayName": "Toon Material Studio",
+      "description": "A lit URP scene with three editable Toon materials.",
+      "path": "Samples~/MaterialStudio"
+    }
+  ]
+}

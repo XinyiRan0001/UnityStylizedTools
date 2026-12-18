@@ -1,8 +1,13 @@
 # Unity stylized model tool
 
-Target: Unity 6000.3.11f1, URP/Core 17.3. Copy `Assets/VRLStylized` into the project.
+Use Unity 6000.3 with URP 17.3 and Render Graph. In Package Manager, choose **Install package from tarball** and select the release archive, or use **Install package from disk** with the package.json inside Assets/VRLStylized in a separate checkout. Keep one copy of the toolkit in a project. Install a glTF importer separately if needed.
 
-Open **Tools > VRL > Stylized Model**. The pinned header shows **Target model** and **Material to edit**. Choose **Material** for per-material foldouts and presets, **Character** for conversion, comparison and face setup, or **Rendering** for renderer-wide effects. Click **Character > Additional Tools > Create Toon demo** to add a sphere, floor and directional light to the current scene, or select an imported model instance in the Hierarchy and click **Apply Toon to selected models**. This includes inactive children, MeshRenderers and SkinnedMeshRenderers. Import FBX through Unity normally; GLB requires a separate glTF importer.
+Open **Tools > VRL > Stylized Model**. Pin a character with **Use selected model**. The header keeps the target and material visible while switching tabs. Search for a tool by name or keyword, then click the result to open it. Use **Pin** in results to build a **Favorites** list. Escape returns to the current page. **Reset** clears navigation filters and returns to Setup without changing assets or favorites.
+
+- **Setup** checks URP and model compatibility. Apply Toon to a scene character, compare the original, or use **Additional Tools > Create Toon demo**. Conversion includes inactive children, MeshRenderers and SkinnedMeshRenderers.
+- **Material** edits the selected shared material. **Character** handles socket regions, face calibration, bangs and animation-driven outlines.
+- **Lighting** controls scene lights. **Rendering** includes debug views and shared renderer settings. Use **Renderer effects** to isolate a group or select **All effects**.
+- **Performance** estimates resource costs and previews quality changes. **Presets** holds character mappings, material styles and batch actions.
 
 The window lists the selected model's distinct Toon materials in a dropdown. It also supports selecting Toon material assets directly. Edit base texture/color, shadow tint, light threshold, band softness, ambient fill, highlights, alpha clipping and culling. Changes support Undo and affect every object sharing that material. Change light rotation/position/intensity in the scene to inspect bands, highlights and realtime shadows. Save the scene to retain assignments and original-material backup records. **Restore original materials** and Undo restore assignments; generated material assets remain available. Repeated Apply does not overwrite backup records. Source assets and animation data are not changed.
 
@@ -14,19 +19,13 @@ First release supports opaque and alpha-clipped base textures, color, UV scale/o
 
 **Tools > VRL > Validate Toon shader** checks conversion and compiles representative shader variants. Batch entry point: `VRL.Stylized.StylizedValidation.Run`.
 
-## Earlier mirror experiment
+## Material comparison and presets
 
 The model tool now includes **Original material / Toon / Cool/warm** comparison buttons. Original view keeps backup records and generated materials; switching back retains edited parameters. **Restore originals and end comparison** restores assignments and removes backup records. Style buttons affect all converted materials under selected scene models. While viewing originals, controls still edit the stored stylized materials. Shared material assets affect all their users.
 
 Choose **Material style > Cool/warm** to expose cool/warm colors. The colors modulate textured diffuse lighting, with scene-light color, attenuation and shadows retained. Threshold and softness control the transition; each style retains its dedicated palette, while lighting/highlight controls are shared.
 
 **Save current material as new preset** creates an editor ScriptableObject asset. Select it in the preset field, then apply to the current material or all selected stylized materials. Version 1 stores style, palettes, threshold, softness, ambient and highlights; texture, base tint, UVs, clipping, culling and original-material records are excluded. Applying supports Undo; saving does not overwrite existing assets. Use Unity's scene/project save commands after editing.
-
-Target: Unity 6000.3.11f1, URP/Core 17.3. Copy `Assets/VRLMirror` into a Unity project's Assets folder.
-
-Open **Tools > VRL > Mirror Preview**, then **Build / refresh preview**. The preview traces a static cube and a horizontal analytic mirror using UnifiedRayTracing. Hardware is selected when supported, otherwise compute traversal is used. Only the reflected cube changes when switching styles.
-
-This editor-only diagnostic does not modify scenes, pipeline assets, graphics API or source materials. Reference mode displays triangle barycentrics, not PBR. It is not yet a runtime URP reflection feature. Scene geometry, actual materials, `.vrlmirrors` import, dynamic meshes, shadows and nested reflections are follow-up work.
 
 ## Graphic Toon and outlines
 
@@ -50,7 +49,14 @@ No mesh asset, bone transform or animation clip is modified. The component uses 
 
 ## Toon light ramps
 
-In **Tools > VRL > Stylized Model**, select a converted material in Toon mode and click **Create and assign new ramp**. Save the new .asset, then click **Gradient**. The editor bakes a 256 x 1 sRGB texture into the asset as you edit. Use Fixed for crisp bands or Blend for smooth transitions. Only RGB contributes. Save Project to persist changes. Editing a shared gradient affects all its users. To reuse one, expand the asset and drag its texture into **Ramp texture**.
+In **Tools > VRL > Stylized Model**, choose a converted material with **Material style** set to **Toon**. Open **Material > Shadows & Boundary > Custom Toon Ramp Editor**. Click **New Ramp** and save the asset. New presets include a 512 × 1 sRGB texture. Set **Ramp strength** to 1 and use the Final rendering view to see the colors.
+
+1. Double-click the strip to insert a stop. Drag the handles below the strip, or use **Previous** and **Next** to reach closely spaced stops. Endpoints keep their positions. Select an interior stop to remove it.
+2. Choose **Color** and the **Incoming edge** from the preceding stop. **Hard** switches at the stop. **Linear** blends evenly. **Smooth** eases at both ends. **Softness** controls how much of the preceding interval blends, ending at this stop. A value of 0.25 blends only the last quarter. Any hard edge enables point filtering for the whole texture.
+3. For a narrow warm transition, add a peach stop just before the light color. Select the transition stop and click **Set Ramp Boundary to Stop** to align the material boundary used for the terminator and face sampling. The actual shadow shape still depends on the light and face settings.
+4. **Save Ramp** writes the preset and its texture. Assign the same asset through **Ramp preset** on another Toon material, or edit the asset directly in the Inspector. Shared edits update all users. Choose **Make Unique** before changing a single material. Save the project to persist material assignments.
+
+Older ramps retain the original gradient editor. **Copy to Nodes** creates a separate approximation, so check the result for fixed or perceptual gradients. Imported textures remain usable through **Ramp texture**.
 
 The main directional light samples left to right from backlit to frontlit, with perpendicular surfaces at the midpoint. Cast shadows shift the sample toward the left endpoint. Strength 0 uses the original Toon diffuse shading and 1 replaces it completely. Highlights, ambient, additional lights and Cool/Warm shading keep their existing behavior. External horizontal textures should use Clamp. Presets reference the ramp texture and store strength while preserving the model base map.
 
@@ -61,6 +67,63 @@ Select a Toon or Cool/Warm material in **Tools > VRL > Stylized Model**. Under *
 Try Satin with Add at 0.3 for a warm highlight, Steel with Replace at 0.8 for reflective metal, or Pearl with Multiply at 0.5 for soft color modulation. Rotation turns the pattern around the view axis. View-space normals drive the lookup. This is a camera-relative effect, independent of scene reflections. Replace at full strength hides scene lighting where the mask is white.
 
 The optional mask uses the red channel and base texture UV scale/offset. Import data masks with sRGB disabled. Black preserves the original shading and white applies the chosen intensity. Presets carry the MatCap texture, tint, rotation, intensity, enable state and blend mode, preserving each target's mask. Existing materials default to disabled.
+
+## Model Compatibility Checker
+
+Select the character root in the scene and open **Setup > Model Compatibility Checker > Scan Current Model**. You can scan before converting materials. **Ping** locates a reported renderer, material or bone. Review errors first, then warnings and notes. Scan again after changing meshes or assignments.
+
+The check covers mesh presence, UV0, normals, tangents, skin bindings, head candidates, material slots, shared materials and shader support. Head detection uses humanoid data, calibrated face frames or bone name hints. Verify candidates before calibration. The scan reads the active slots, so Original comparison can show different results from Toon.
+
+**Sample UV overlap** tests repeated base UVs on a 128 × 128 grid per shared material. Mirrored islands and intentional tiling can trigger warnings. Small overlaps can be missed. A budget limits work on dense meshes and incomplete scans are flagged. No importer settings or mesh assets are changed.
+
+## Character Preset Manager
+
+1. Choose the source character root and switch to its Toon materials. Open **Presets > Character Preset Manager**. Check **Target role** for each active Toon material. The starting roles use enabled shading features and material or mesh names.
+2. Click **Save New Character Preset**. The asset stores one appearance preset per active Toon material, including outline settings and references to ramps and MatCaps. Texture references must travel with the preset. Base textures, base tint, UV masks, mesh data, eye regions and head calibration stay on the target.
+3. Choose the destination character, assign the saved **Character preset** and review **Apply from**. Matching uses asset identity within a role, then a unique name within that role, then a unique non-Other role. Unresolved slots default to **Skip**. You can map multiple targets to one source. Changing a role rematches that row. **Auto Match Again** resets all manual choices.
+4. Click **Apply Preset**. This edits the mapped material assets and all their users. The source hair shading toggle travels with its style. Use Undo to revert the batch. To keep independently styled characters, give them separate material assets.
+
+**Include scene lighting** saves or applies the selected directional light rotation, color, intensity, shadow strength and VRL fill/rim rig. Applying can add or disable the controller. **Include shared URP effects** transfers VRL outline, screen rim, hair transparency, contact shadow, bloom and grading settings on the chosen renderer. These options affect other characters and default to off. Enable each option when saving and again when applying. Project layer assignments, debugging modes and camera settings stay local.
+
+## Shader Performance Analyzer
+
+Select the character root in the scene, open **Performance > Shader Performance Analyzer** and click **Analyze Current Model**. Use Final view when comparing results on a device. Scan again after changing settings. Click a material or texture name to locate it in the project.
+
+- The scan counts active, enabled renderers under the selection. It includes enabled LOD alternatives without checking visibility. Material slots and triangle submissions describe one base draw per assigned slot before batching, culling, shadows or additional passes. Use Unity's Frame Debugger to check actual draw calls.
+- **Materials and enabled features** lists configured effects. Dynamic hair masks add camera-dependent work. Similar material properties and matching image hashes are candidates for inspection, not automatic merge decisions.
+- **Textures by estimated size** counts unique assigned texture objects, including maps assigned to disabled effects. The estimate uses the current graphics format and mip chain. It excludes CPU copies, driver overhead and temporary effect buffers. Streaming, platform overrides and runtime residency can change actual usage.
+- For mobile, review the largest maps, compression and unnecessary CPU copies first. Keep Read/Write when a tool depends on it. Measure frame time and GPU memory on target hardware with Unity Profiler.
+
+## Shader Feature Optimization
+
+Open **Performance > Shader Feature Optimization** and review the list before choosing **Apply Previewed Changes**. Changes affect all users of the selected materials. Save a character preset before making persistent changes. Undo reverts the last batch. These are authoring controls, not automatic build target switches.
+
+| Tier | Toon material changes | Optional shared renderer changes |
+| --- | --- | --- |
+| Standard | Disable hair flow | Disable contact shadows and normal smoothing |
+| Mobile | Standard plus disable hair ring, MatCap, cloth reflection, skin scattering and stylized specular | Standard plus disable bloom, screen rim, hair transparency, grading and inner outlines |
+| High Quality | Restore values tracked by this window for the current targets | Include the same renderer to restore its tracked settings |
+
+The tool keeps the last pre-reduction values in the editor window. Closing the window can discard this history. Re-enabling an effect manually takes precedence over restoration. **Include shared URP effects** affects every camera on that renderer. **Sync Alpha Clip** independently aligns the local alpha-test keyword to the material toggle and can change cutout visibility. Undo restores the previous keyword. Other Toon effects use shader parameters. Reducing features does not strip shader variants or unload textures. Check the result visually and profile the device.
+
+## Rendering Debug View
+
+Open **Tools > VRL > Stylized Model > Rendering** and choose **View** at the top. Inspect all VRL Toon surfaces in Scene or Game. Switch tabs to adjust materials or lighting with the preview active. Click **Return to Final** on any tab or close the window to restore the previous rendering settings. The preview uses editor shader globals and leaves material assets unchanged.
+
+| View | What to look for |
+| --- | --- |
+| Base Color | Base texture and tint before lighting and color simplification |
+| World Normal | Edited world normals encoded as RGB. Look for abrupt seams |
+| Shadow | Main light band with paint and face adjustments. White indicates light |
+| Face SDF | Directional face band inside the face mask, before shared body shading |
+| Specular | Stylized specular, hair highlights and cloth reflection, excluding MatCap and standard specular |
+| Rim Light | Material and lighting controller rim, excluding the screen space pass |
+| UV Checker | Adjust Tiles to inspect base UV stretching and seams |
+| Emission | Surface radiance before bloom |
+| Hair Shadow | Bangs shadow weight before socket compositing. White indicates stronger shadow |
+| Shadow Mask | Effective paint adjustment. Gray is neutral, black darkens and white lightens |
+
+VRL renderer passes pause while debugging, including outlines, contact shadow, hair transparency, bloom, grading and depth of field. Other camera effects can still change displayed colors. Inactive effects can produce a black preview. **Final** restores any previously selected material or inner outline preview.
 
 ## Inner outlines
 
@@ -116,9 +179,15 @@ Presets saved from enabled hair materials transfer highlight colors and band par
 
 ### Bangs Shadow
 
+**Dynamic Hair Shadow** — Select the character root and face material. Open **Character > Face shading** and calibrate the head frame once. Under **Bangs Shadow > Dynamic**, choose the fringe material, check **Source meshes**, then click **Bind Dynamic Hair**. This enables shadowing and stores the renderer references on the face frame. Rebind after replacing meshes or changing the hair material. Save the scene or prefab to retain the binding.
+
+Move the fringe or play a bone animation in Game view. Rotate the main directional light and adjust **Light Travel**, **Vertical Drop**, **Shadow Strength**, **Shadow Tint** and **Edge Softness**. Dynamic mode renders a 512 × 512 silhouette for each active frame and eligible Game or Scene camera. It follows mesh deformation and projects onto the head plane. Source slots sharing the selected material contribute together. Standard base texture alpha clipping is supported. Custom vertex shader motion and arbitrary transparency shaders are outside this pass.
+
+**Baked mode**
+
 Select the whole character, choose the face material and open Face shading. Calibrate using eye anchors or socket UVs. Expand Bangs Shadow and choose the hair material on skinned or readable static meshes. Select the entire character root to include sibling meshes. Check Source meshes for hair geometry. If the mask shows eyelashes, choose the hair material and bake again. Bake and Assign Bangs Mask saves a new 512 x 512 linear mask. Baking uses the current pose and the geometry in front of the eye plane. It does not sample alpha cutouts. A custom linear mask can be assigned instead (white casts shadow). Use mipmaps for adjustable edge softness.
 
-Rotate the main directional light to move the projection. Adjust Light Travel for the displacement and Vertical Drop to reveal the tips below the bangs. The effect fades for backlighting and is applied before socket lighting. The material retains its own mask when applying presets. Head movement follows FaceFrame. Independent strand animation and changes to the haircut require rebaking.
+Rotate the main directional light to move the projection. Adjust Light Travel for the displacement and Vertical Drop to reveal the tips below the bangs. The effect fades for backlighting and is applied before socket lighting. The material retains its own mask when applying presets. Head movement follows FaceFrame. Use Dynamic to follow animated strands. Switch back to Baked to reuse the saved mask.
 
 ## Screen Space Rim Light
 
@@ -210,3 +279,37 @@ Darken and Lift start with a white mask. Paint black to push the main-light shad
 ### Normal Editing
 
 Direction blends toward a local vector. Ellipsoid derives a smooth normal field from the local center and radii. Cylinder uses a local center and axis. Use **Fit to Mesh Bounds** to initialize a shape from a renderer, then refine its center and radii. For shared materials the same parameters apply to each mesh in its local coordinates. These shapes follow renderer space rather than individual bones. A white or empty mask applies the edit and black protects original normals. Start with Normal Blend 0.3 and rotate the main light. Clean Face SDF retains its independent shadow boundary. Editing affects surface shading and leaves mesh assets, animation and outline normals untouched.
+
+## Live Before / After
+
+Select a converted character root in the Hierarchy, pin it with **Use selected model**, then choose **Setup > Open Before / After**. Dock the comparison beside Scene view. The window keeps that renderer selection while you work. Reopen it from Character to compare a different model.
+
+**Scene** follows the last Scene camera. Frame the character with F in Scene view and orbit there. **Camera** matches a scene camera's pose and framing. Choose the source camera in the window. Both sides use the same view and pose. The preview uses the backed-up original assignments and the stored stylized materials. Other scene objects, lights and shared camera effects remain in both views.
+
+Drag anywhere in the image or use the slider. **Swap** exchanges the sides, **Vertical / Horizontal** changes the divider direction and **Center** returns to 50%. **Pause** freezes both images while leaving the divider active. Toggle **Labels** to remove the captions.
+
+This is an Editor preview for Edit and Play modes. It renders twice per refresh, capped at 24 updates per second. Pause or close the window when profiling. A hidden camera renders the two material sets in sequence and restores the previous assignments immediately. Custom camera scripts, overlays and Scene view gizmos are excluded. Mesh renderers without compatible conversion backups remain unchanged. **Restore originals and end comparison** removes the backup records, so close the comparison window instead to retain them.
+
+## UV Region Picker
+
+Select the character root and choose the material containing the eyebrows or sockets. Open **Material > Hair Transparency**, set **Role** to **Feature** and **Feature Source** to **UV Regions**, then click **Open UV Region Picker**. For sockets use **Character > Eye Socket Lighting**.
+
+1. Choose **Region A** or **Region B**. Green marks the active bounds and orange marks the other region. Use **Frame region** for a small existing selection, **Fit** for the whole texture, scroll to zoom and right-drag to pan.
+2. Use **Island** to click a separate mesh feature or **Box** to drag around a feature painted on a larger face island. Escape cancels a drag. Each selection updates the material immediately. Use Undo to revert or **Clear** to remove the active bounds.
+3. Inspect the result in Scene view. Island selection stores a rectangle, so check for other triangles inside it. Socket shading clips the corners. Use **Refresh** after mesh changes and reopen the picker after changing the target character.
+
+The preview reads UV0 from matching static and skinned submeshes with base map tiling and offset. A mesh filter only changes the preview and counts. Repeated or overlapping UVs still affect every matching surface using that material. Split a wrapped region across A and B where possible. For identical UVs on unrelated surfaces, separate the materials. For intricate eyebrow shapes with distinct UVs, use **Painted Mask**. Without a matching mesh, only manual boxes are available. Geometry previews are limited to 250,000 triangle pieces and 16 tiles per axis per triangle.
+
+## Hair Transparency
+
+Enable **Rendering > Hair Transparency** for the camera renderer. In **Material > Hair Transparency**, set the fringe material to **Bangs**. Set the eyebrow material to **Feature**. Start at Feature Visibility 0.65. This overlays the feature base color and tint only where the nearest visible surface is marked as bangs. It preserves the hair depth and silhouette. The feature uses the original base texture UVs and alpha clipping.
+
+For shared face materials, use Feature Source > UV Regions and enter two brow rectangles (min U, min V, max U, max V), or choose Painted Mask and assign a linear red-channel mask with white eyebrows on black. Empty regions and missing feature masks reveal nothing. Reassign any legacy feature mask in Painted Mask mode. Only choose Dedicated Mesh for a separate brow material. The optional bangs mask restricts the reveal to the front hair. Both masks can be created as black PNGs and painted externally.
+
+Maximum Gap limits separation in view depth (world units). Side Fade attenuates oblique views. The two roles require separate Toon materials. Closely overlapping characters or intervening geometry behind the hair can require tighter masks and a smaller gap. Role assignments and maps stay local to the material.
+
+## Skin Shading
+
+Enable **Material > Skin Shading**. Start with Soft Face or Body, then move the main light to one side. Diffuse Wrap and Wrap Width add warm color along the shadow boundary, respecting Face SDF and painted shadows. Move the light behind the model to see Backlight Strength near the silhouette. Ears increases that effect. This is an artistic approximation without physical thickness measurement.
+
+Skin Mask controls both responses. Thin Areas controls backlighting only. Use linear grayscale textures on the base UVs. White permits the effect and black blocks it. Empty maps are white. For shared skin materials, paint only the ears and other thin areas white in Thin Areas. Style presets transfer skin settings and keep the target maps.

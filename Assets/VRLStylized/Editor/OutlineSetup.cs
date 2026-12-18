@@ -24,7 +24,7 @@ namespace VRL.Stylized
                 }
             };
         }
-        public static void DrawInnerSettings()
+        public static void DrawInnerSettings(int filter=0)
         {
             var pipeline = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             if (!pipeline) return;
@@ -38,100 +38,122 @@ namespace VRL.Stylized
                 var feature = renderer.rendererFeatures.Find(f => f is StylizedOutlineFeature && f.isActive);
                 if (!feature) continue;
                 using var data = new SerializedObject(feature);
-                var contact = data.FindProperty("contactShadows");
-                EditorGUILayout.PropertyField(contact,new GUIContent("Contact Shadow · " + renderer.name));
-                if (contact.boolValue)
+                if (filter==0 || filter==1)
                 {
-                    using (new EditorGUI.IndentLevelScope())
-                    {
-                        EditorGUILayout.HelpBox("Rotate the main Directional Light to a side angle. Look under a collar or between overlapping Toon meshes. Only visible Toon surfaces participate.",MessageType.Info);
-                        EditorGUILayout.PropertyField(data.FindProperty("contactTint"),new GUIContent("Shadow Tint","White leaves the original color unchanged."));
-                        EditorGUILayout.PropertyField(data.FindProperty("contactStrength"),new GUIContent("Strength"));
-                        EditorGUILayout.PropertyField(data.FindProperty("contactLength"),new GUIContent("Ray Length","Maximum distance toward the light in world units."));
-                        EditorGUILayout.PropertyField(data.FindProperty("contactThickness"),new GUIContent("Depth Range","Maximum separation in world units. Lower to reject distant surfaces."));
-                        EditorGUILayout.PropertyField(data.FindProperty("contactBias"),new GUIContent("Depth Bias","Increase to remove self-shadowing on smooth surfaces."));
-                        EditorGUILayout.PropertyField(data.FindProperty("contactSoftness"),new GUIContent("Softness","Fades the shadow toward the end of the ray."));
-                        EditorGUILayout.PropertyField(data.FindProperty("protectFace"),new GUIContent("Protect Face & Sockets","Excludes the active Face SDF and filled eye socket regions from receiving shadows."));
-                        EditorGUILayout.HelpBox("Scale Ray Length and Depth Range with the model. Reduce Material > Shadows & Boundary > Contact Shadow Receive for individual materials.",MessageType.None);
-                        if (data.FindProperty("contactBias").floatValue >= data.FindProperty("contactThickness").floatValue)
-                            EditorGUILayout.HelpBox("Depth Bias must be smaller than Depth Range.",MessageType.Warning);
-                        if (data.FindProperty("innerOutline").boolValue && data.FindProperty("debugView").enumValueIndex != 0)
-                            EditorGUILayout.HelpBox("Set Inner Outline > Debug View to Final.",MessageType.Warning);
-                    }
+                    var reveal = data.FindProperty("hairTransparency");
+                    EditorGUILayout.PropertyField(reveal,new GUIContent("Hair Transparency · " + renderer.name));
+                    if (reveal.boolValue)
+                        EditorGUILayout.HelpBox("In Material > Hair Transparency assign Bangs to the hair and Feature to the brow. Use Final for Inner Outline debug view.",MessageType.Info);
                 }
-                DrawGrading(data,renderer.name);
-                var bloom = data.FindProperty("stylizedBloom");
-                EditorGUILayout.PropertyField(bloom,new GUIContent("Stylized Bloom · " + renderer.name));
-                if (bloom.boolValue)
+                if (filter==0 || filter==2)
                 {
-                    using (new EditorGUI.IndentLevelScope())
+                    var contact = data.FindProperty("contactShadows");
+                    EditorGUILayout.PropertyField(contact,new GUIContent("Contact Shadow · " + renderer.name));
+                    if (contact.boolValue)
                     {
-                        var only = data.FindProperty("emissionOnly");
-                        EditorGUILayout.PropertyField(only,new GUIContent("Emission Only"));
-                        EditorGUILayout.HelpBox(only.boolValue
-                            ? "Enable Emission on a Toon material first. Only visible emission feeds the glow. Set Threshold to 0 to test dim colors."
-                            : "All bright pixels before transparents can glow, including white clothes, sky and highlights. Bloom Contribution only affects Emission Only mode.",MessageType.Info);
-                        EditorGUILayout.PropertyField(data.FindProperty("bloomThreshold"),new GUIContent("Threshold"));
-                        EditorGUILayout.PropertyField(data.FindProperty("bloomIntensity"),new GUIContent("Intensity"));
-                        EditorGUILayout.PropertyField(data.FindProperty("bloomRadius"),new GUIContent("Radius (render px)"));
-                        EditorGUILayout.PropertyField(data.FindProperty("bloomSoftness"),new GUIContent("Softness","Softens the brightness threshold."));
-                        EditorGUILayout.PropertyField(data.FindProperty("bloomTint"),new GUIContent("Bloom Tint"));
-                        if (data.FindProperty("innerOutline").boolValue && data.FindProperty("debugView").enumValueIndex != 0)
-                            EditorGUILayout.HelpBox("Set Inner Outline > Debug View to Final to see bloom.",MessageType.Warning);
-                    }
-                }
-                var rim = data.FindProperty("screenRim");
-                EditorGUILayout.PropertyField(rim, new GUIContent("Screen Space Rim Light · " + renderer.name));
-                if (rim.boolValue)
-                {
-                    using (new EditorGUI.IndentLevelScope())
-                    {
-                        EditorGUILayout.HelpBox("Applies to visible Toon surfaces on this renderer. Start at 3 px. Set material Rim strength to zero to preview this effect alone.",MessageType.Info);
-                        var direction = data.FindProperty("rimDirection");
-                        EditorGUILayout.PropertyField(direction, new GUIContent("Direction"));
-                        if (direction.enumValueIndex == (int)StylizedOutlineFeature.RimDirection.Manual)
-                            EditorGUILayout.Slider(data.FindProperty("rimAngle"),-180,180,new GUIContent("Angle (degrees)","0 lights the right edge. 90 lights the top."));
-                        else if (direction.enumValueIndex == (int)StylizedOutlineFeature.RimDirection.MainLight)
-                            EditorGUILayout.HelpBox("Rotate the main directional light. Front or back lighting spreads the rim around the silhouette. Use Manual for a fixed screen angle.",MessageType.None);
-                        EditorGUILayout.PropertyField(data.FindProperty("screenRimColor"),new GUIContent("Rim Color (HDR)"));
-                        EditorGUILayout.PropertyField(data.FindProperty("screenRimIntensity"),new GUIContent("Intensity"));
-                        EditorGUILayout.PropertyField(data.FindProperty("screenRimWidth"),new GUIContent("Width (render px)"));
-                        EditorGUILayout.PropertyField(data.FindProperty("screenRimSoftness"),new GUIContent("Softness"));
-                        EditorGUILayout.PropertyField(data.FindProperty("rimDepthThreshold"),new GUIContent("Depth Threshold","Minimum relative depth gap. Raise this to suppress shallow edges."));
-                        EditorGUILayout.PropertyField(data.FindProperty("silhouetteOnly"),new GUIContent("Silhouette Only","Turn off to include depth breaks between overlapping Toon surfaces."));
-                        if (data.FindProperty("innerOutline").boolValue && data.FindProperty("debugView").enumValueIndex != 0)
-                            EditorGUILayout.HelpBox("Set Inner Outline > Debug View to Final to see the rim.",MessageType.Warning);
-                    }
-                }
-                var enabled = data.FindProperty("innerOutline");
-                EditorGUILayout.PropertyField(enabled, new GUIContent("Inner outline · " + renderer.name));
-                if (enabled.boolValue)
-                {
-                    using (new EditorGUI.IndentLevelScope())
-                    {
-                        EditorGUILayout.PropertyField(data.FindProperty("depthSensitivity"));
-                        EditorGUILayout.PropertyField(data.FindProperty("normalSensitivity"));
-                        EditorGUILayout.PropertyField(data.FindProperty("innerWidth"), new GUIContent("Radius (pixels)"));
-                        var smooth = data.FindProperty("smoothNormalOutline");
-                        EditorGUILayout.PropertyField(smooth,new GUIContent("Smooth Normal Outline"));
-                        if (smooth.boolValue)
+                        using (new EditorGUI.IndentLevelScope())
                         {
-                            using (new EditorGUI.IndentLevelScope())
-                            {
-                                EditorGUILayout.HelpBox("Softens false lines at split normals. Compare in Debug View > Normal Edges, then return to Final. Outer silhouettes and shading stay unchanged.",MessageType.Info);
-                                EditorGUILayout.PropertyField(data.FindProperty("normalSmoothing"),new GUIContent("Strength"));
-                                EditorGUILayout.PropertyField(data.FindProperty("smoothingRadius"),new GUIContent("Smooth Radius (px)","Start with 3. Use a larger radius for wider inner lines."));
-                                EditorGUILayout.PropertyField(data.FindProperty("smoothingAngle"),new GUIContent("Max Angle (degrees)","Lower to preserve sharp folds. Raise to smooth larger normal splits."));
-                                EditorGUILayout.PropertyField(data.FindProperty("smoothingDepth"),new GUIContent("Depth Limit","Relative to camera distance. Lower to separate overlapping surfaces."));
-                                if (data.FindProperty("normalSensitivity").floatValue <= 0)
-                                    EditorGUILayout.HelpBox("Raise Normal Sensitivity to see normal edges.", MessageType.Warning);
-                                if (data.FindProperty("debugView").enumValueIndex == (int)StylizedOutlineFeature.EdgeView.DepthEdges)
-                                    EditorGUILayout.HelpBox("Depth Edges bypasses smoothing. Choose Normal Edges or Final.",MessageType.Warning);
-                            }
+                            EditorGUILayout.HelpBox("Rotate the main Directional Light to a side angle. Look under a collar or between overlapping Toon meshes. Only visible Toon surfaces participate.",MessageType.Info);
+                            EditorGUILayout.PropertyField(data.FindProperty("contactTint"),new GUIContent("Shadow Tint","White leaves the original color unchanged."));
+                            EditorGUILayout.PropertyField(data.FindProperty("contactStrength"),new GUIContent("Strength"));
+                            EditorGUILayout.PropertyField(data.FindProperty("contactLength"),new GUIContent("Ray Length","Maximum distance toward the light in world units."));
+                            EditorGUILayout.PropertyField(data.FindProperty("contactThickness"),new GUIContent("Depth Range","Maximum separation in world units. Lower to reject distant surfaces."));
+                            EditorGUILayout.PropertyField(data.FindProperty("contactBias"),new GUIContent("Depth Bias","Increase to remove self-shadowing on smooth surfaces."));
+                            EditorGUILayout.PropertyField(data.FindProperty("contactSoftness"),new GUIContent("Softness","Fades the shadow toward the end of the ray."));
+                            EditorGUILayout.PropertyField(data.FindProperty("protectFace"),new GUIContent("Protect Face & Sockets","Excludes the active Face SDF and filled eye socket regions from receiving shadows."));
+                            EditorGUILayout.HelpBox("Scale Ray Length and Depth Range with the model. Reduce Material > Shadows & Boundary > Contact Shadow Receive for individual materials.",MessageType.None);
+                            if (data.FindProperty("contactBias").floatValue >= data.FindProperty("contactThickness").floatValue)
+                                EditorGUILayout.HelpBox("Depth Bias must be smaller than Depth Range.",MessageType.Warning);
+                            if (data.FindProperty("innerOutline").boolValue && data.FindProperty("debugView").enumValueIndex != 0)
+                                EditorGUILayout.HelpBox("Set Inner Outline > Debug View to Final.",MessageType.Warning);
                         }
-                        EditorGUILayout.PropertyField(data.FindProperty("innerColor"));
-                        EditorGUILayout.PropertyField(data.FindProperty("innerOpacity"));
-                        EditorGUILayout.PropertyField(data.FindProperty("debugView"));
+                    }
+                }
+                if (filter==0 || filter==3)
+                {
+                    DrawGrading(data,renderer.name);
+                }
+                if (filter==0 || filter==4)
+                {
+                    var bloom = data.FindProperty("stylizedBloom");
+                    EditorGUILayout.PropertyField(bloom,new GUIContent("Stylized Bloom · " + renderer.name));
+                    if (bloom.boolValue)
+                    {
+                        using (new EditorGUI.IndentLevelScope())
+                        {
+                            var only = data.FindProperty("emissionOnly");
+                            EditorGUILayout.PropertyField(only,new GUIContent("Emission Only"));
+                            EditorGUILayout.HelpBox(only.boolValue
+                                ? "Enable Emission on a Toon material first. Only visible emission feeds the glow. Set Threshold to 0 to test dim colors."
+                                : "All bright pixels before transparents can glow, including white clothes, sky and highlights. Bloom Contribution only affects Emission Only mode.",MessageType.Info);
+                            EditorGUILayout.PropertyField(data.FindProperty("bloomThreshold"),new GUIContent("Threshold"));
+                            EditorGUILayout.PropertyField(data.FindProperty("bloomIntensity"),new GUIContent("Intensity"));
+                            EditorGUILayout.PropertyField(data.FindProperty("bloomRadius"),new GUIContent("Radius (render px)"));
+                            EditorGUILayout.PropertyField(data.FindProperty("bloomSoftness"),new GUIContent("Softness","Softens the brightness threshold."));
+                            EditorGUILayout.PropertyField(data.FindProperty("bloomTint"),new GUIContent("Bloom Tint"));
+                            if (data.FindProperty("innerOutline").boolValue && data.FindProperty("debugView").enumValueIndex != 0)
+                                EditorGUILayout.HelpBox("Set Inner Outline > Debug View to Final to see bloom.",MessageType.Warning);
+                        }
+                    }
+                }
+                if (filter==0 || filter==5)
+                {
+                    var rim = data.FindProperty("screenRim");
+                    EditorGUILayout.PropertyField(rim, new GUIContent("Screen Space Rim Light · " + renderer.name));
+                    if (rim.boolValue)
+                    {
+                        using (new EditorGUI.IndentLevelScope())
+                        {
+                            EditorGUILayout.HelpBox("Applies to visible Toon surfaces on this renderer. Start at 3 px. Set material Rim strength to zero to preview this effect alone.",MessageType.Info);
+                            var direction = data.FindProperty("rimDirection");
+                            EditorGUILayout.PropertyField(direction, new GUIContent("Direction"));
+                            if (direction.enumValueIndex == (int)StylizedOutlineFeature.RimDirection.Manual)
+                                EditorGUILayout.Slider(data.FindProperty("rimAngle"),-180,180,new GUIContent("Angle (degrees)","0 lights the right edge. 90 lights the top."));
+                            else if (direction.enumValueIndex == (int)StylizedOutlineFeature.RimDirection.MainLight)
+                                EditorGUILayout.HelpBox("Rotate the main directional light. Front or back lighting spreads the rim around the silhouette. Use Manual for a fixed screen angle.",MessageType.None);
+                            EditorGUILayout.PropertyField(data.FindProperty("screenRimColor"),new GUIContent("Rim Color (HDR)"));
+                            EditorGUILayout.PropertyField(data.FindProperty("screenRimIntensity"),new GUIContent("Intensity"));
+                            EditorGUILayout.PropertyField(data.FindProperty("screenRimWidth"),new GUIContent("Width (render px)"));
+                            EditorGUILayout.PropertyField(data.FindProperty("screenRimSoftness"),new GUIContent("Softness"));
+                            EditorGUILayout.PropertyField(data.FindProperty("rimDepthThreshold"),new GUIContent("Depth Threshold","Minimum relative depth gap. Raise this to suppress shallow edges."));
+                            EditorGUILayout.PropertyField(data.FindProperty("silhouetteOnly"),new GUIContent("Silhouette Only","Turn off to include depth breaks between overlapping Toon surfaces."));
+                            if (data.FindProperty("innerOutline").boolValue && data.FindProperty("debugView").enumValueIndex != 0)
+                                EditorGUILayout.HelpBox("Set Inner Outline > Debug View to Final to see the rim.",MessageType.Warning);
+                        }
+                    }
+                }
+                if (filter==0 || filter==6)
+                {
+                    var enabled = data.FindProperty("innerOutline");
+                    EditorGUILayout.PropertyField(enabled, new GUIContent("Inner outline · " + renderer.name));
+                    if (enabled.boolValue)
+                    {
+                        using (new EditorGUI.IndentLevelScope())
+                        {
+                            EditorGUILayout.PropertyField(data.FindProperty("depthSensitivity"));
+                            EditorGUILayout.PropertyField(data.FindProperty("normalSensitivity"));
+                            EditorGUILayout.PropertyField(data.FindProperty("innerWidth"), new GUIContent("Radius (pixels)"));
+                            var smooth = data.FindProperty("smoothNormalOutline");
+                            EditorGUILayout.PropertyField(smooth,new GUIContent("Smooth Normal Outline"));
+                            if (smooth.boolValue)
+                            {
+                                using (new EditorGUI.IndentLevelScope())
+                                {
+                                    EditorGUILayout.HelpBox("Softens false lines at split normals. Compare in Debug View > Normal Edges, then return to Final. Outer silhouettes and shading stay unchanged.",MessageType.Info);
+                                    EditorGUILayout.PropertyField(data.FindProperty("normalSmoothing"),new GUIContent("Strength"));
+                                    EditorGUILayout.PropertyField(data.FindProperty("smoothingRadius"),new GUIContent("Smooth Radius (px)","Start with 3. Use a larger radius for wider inner lines."));
+                                    EditorGUILayout.PropertyField(data.FindProperty("smoothingAngle"),new GUIContent("Max Angle (degrees)","Lower to preserve sharp folds. Raise to smooth larger normal splits."));
+                                    EditorGUILayout.PropertyField(data.FindProperty("smoothingDepth"),new GUIContent("Depth Limit","Relative to camera distance. Lower to separate overlapping surfaces."));
+                                    if (data.FindProperty("normalSensitivity").floatValue <= 0)
+                                        EditorGUILayout.HelpBox("Raise Normal Sensitivity to see normal edges.", MessageType.Warning);
+                                    if (data.FindProperty("debugView").enumValueIndex == (int)StylizedOutlineFeature.EdgeView.DepthEdges)
+                                        EditorGUILayout.HelpBox("Depth Edges bypasses smoothing. Choose Normal Edges or Final.",MessageType.Warning);
+                                }
+                            }
+                            EditorGUILayout.PropertyField(data.FindProperty("innerColor"));
+                            EditorGUILayout.PropertyField(data.FindProperty("innerOpacity"));
+                            EditorGUILayout.PropertyField(data.FindProperty("debugView"));
+                        }
                     }
                 }
                 if (data.ApplyModifiedProperties()) SceneView.RepaintAll();

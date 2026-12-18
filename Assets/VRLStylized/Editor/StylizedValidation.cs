@@ -8,9 +8,34 @@ namespace VRL.Stylized
 {
     public static class StylizedValidation
     {
+        static void ValidateRegions()
+        {
+            var mesh = new Mesh();
+            try
+            {
+                mesh.vertices = new[]{Vector3.zero,Vector3.right,Vector3.up,Vector3.right,Vector3.up,Vector3.one};
+                mesh.uv = new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.right,Vector2.up,Vector2.one};
+                mesh.triangles = new[]{0,1,2,3,4,5};
+                var g = new UVRegionGeometry();
+                var slots = new System.Collections.Generic.List<int>{0};
+                g.Add(mesh,slots,new Vector2(-.5f,.5f),new Vector2(1.5f,0));
+                var r = new Rect(.125f,.125f,.25f,.25f);
+                if (g.islands.Count!=1 || g.Count(r,out int faces)!=1 || faces!=2 ||
+                    g.Hits(Vector2.one*.2f).Count!=1 || g.Hits(Vector2.one*.75f).Count!=0)
+                    throw new Exception("UV island or repeat mismatch");
+                g.Add(mesh,slots,Vector2.one,Vector2.zero);
+                if (g.Hits(Vector2.one*.2f).Count!=2) throw new Exception("UV overlap missed");
+                foreach (bool eye in new[]{false,true})
+                    if (UVRegionPicker.Decode(UVRegionPicker.Encode(r,eye),eye)!=r)
+                        throw new Exception("Region round trip failed");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(mesh); }
+        }
+
         [MenuItem("Tools/VRL/Validate Toon shader")]
         public static void Run()
         {
+            ValidateRegions();
             var shader = Shader.Find("VRL/Stylized Toon");
             if (shader == null) throw new Exception("Toon shader missing");
             var character = new GameObject("Bangs source test", typeof(Animator));
@@ -147,6 +172,12 @@ namespace VRL.Stylized
                     converted.SetFloat("_GlowContribution",0.4f);
                     target.SetTexture("_GlowMap",Texture2D.blackTexture);
                     if (converted.GetFloat("_ClothEnabled") != 0) throw new Exception("Cloth must default to off");
+                    if (converted.GetFloat("_SkinEnabled") != 0 || converted.GetFloat("_BrowRole") != 0 ||
+                        converted.FindPass("BangsCover") < 0 || converted.FindPass("BrowReveal") < 0)
+                        throw new Exception("Unexpected skin or brow defaults");
+                    converted.SetFloat("_SkinEnabled",1);
+                    target.SetFloat("_BrowRole",2);
+                    target.SetTexture("_SkinMask",Texture2D.blackTexture);
                     converted.SetFloat("_ClothEnabled",1);
                     if (converted.GetFloat("_PaintEnabled") != 0 || converted.GetFloat("_EditNormals") != 0)
                         throw new Exception("Mask and normal editing must default to off");
@@ -161,6 +192,9 @@ namespace VRL.Stylized
                     if (target.GetTexture("_PaintMap") != Texture2D.blackTexture ||
                         target.GetTexture("_EditMask") != Texture2D.grayTexture)
                         throw new Exception("Material-local masks overwritten by preset");
+                    if (target.GetFloat("_SkinEnabled") != 1 || target.GetFloat("_BrowRole") != 2 ||
+                        target.GetTexture("_SkinMask") != Texture2D.blackTexture)
+                        throw new Exception("Skin preset or feature role preservation failed");
                     if (target.GetFloat("_ClothEnabled") != 1 || target.GetFloat("_ClothAngle") != 42 ||
                         target.GetTexture("_ClothMask") != Texture2D.blackTexture)
                         throw new Exception("Cloth preset or mask preservation failed");

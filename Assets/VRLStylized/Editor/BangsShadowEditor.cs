@@ -10,6 +10,7 @@ namespace VRL.Stylized
         [System.NonSerialized] Material hair;
         [System.NonSerialized] FaceFrame activeFrame;
         [SerializeField] bool expanded;
+        internal void Open(bool show) => expanded=show;
         const int Size = 512;
 
         internal static List<Renderer> CharacterMeshes(FaceFrame frame)
@@ -35,7 +36,18 @@ namespace VRL.Stylized
                 return;
             }
             if (renderers.Count == 1 && renderers[0].gameObject == frame.gameObject) renderers = CharacterMeshes(frame);
-            EditorGUILayout.HelpBox("Choose the hair mesh material, not the eyelash slot on the head. Bake in a neutral pose. Changing the source does not update an existing mask until you bake again.",MessageType.Info);
+            bool live = GUILayout.Toolbar(frame.dynamicHair ? 1 : 0,new[]{"Baked","Dynamic"})==1;
+            if (live!=frame.dynamicHair)
+            {
+                Undo.RecordObject(frame,"Change hair shadow mode");
+                frame.dynamicHair=live;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(frame);
+                EditorUtility.SetDirty(frame);
+                frame.Refresh();
+                SceneView.RepaintAll();
+            }
+            if (live) EditorGUILayout.HelpBox("Choose the fringe material and click Bind Dynamic Hair. Animate the hair or rotate the main directional light to preview. The baked mask stays intact.",MessageType.Info);
+            else EditorGUILayout.HelpBox("Choose the hair mesh material, not the eyelash slot on the head. Bake in a neutral pose. Changing the source does not update an existing mask until you bake again.",MessageType.Info);
             var choices = new List<Material>();
             foreach (var renderer in renderers)
                 if (renderer is SkinnedMeshRenderer || renderer is MeshRenderer)
@@ -44,7 +56,7 @@ namespace VRL.Stylized
             if (activeFrame != frame || (hair && !choices.Contains(hair)))
             {
                 activeFrame = frame;
-                hair = choices.Find(IsHair);
+                hair = choices.Contains(frame.hairSource) && frame.hairSource ? frame.hairSource : choices.Find(IsHair);
             }
             var names = new List<string>();
             foreach (var m in choices)
@@ -61,12 +73,34 @@ namespace VRL.Stylized
                 var sources = renderers.FindAll(r => System.Array.IndexOf(r.sharedMaterials,hair) >= 0);
                 bool headOnly = sources.TrueForAll(r => r.gameObject == frame.gameObject);
                 EditorGUILayout.HelpBox("Source meshes: " + string.Join(", ",sources.ConvertAll(r => r.name)) +
-                    (headOnly ? "\nOnly the face mesh is selected. This may bake eyelashes instead of bangs." : ""),
+                    (headOnly ? "\nOnly the face mesh is selected. This may select eyelashes instead of bangs." : ""),
                     headOnly ? MessageType.Warning : MessageType.None);
             }
             var old = face.GetTexture("_FringeMap") as Texture2D;
             var map = old;
-            using (new EditorGUI.DisabledScope(!hair))
+            if (live)
+            {
+                var shader = Shader.Find("Hidden/VRL/Hair Silhouette");
+                if (!shader) EditorGUILayout.HelpBox("Hair Silhouette shader missing.",MessageType.Error);
+                EditorGUILayout.LabelField("Bound source",frame.hairSource ? frame.hairSource.name : "None");
+                using (new EditorGUI.DisabledScope(!hair || !shader))
+                {
+                    if (GUILayout.Button("Bind Dynamic Hair"))
+                    {
+                        Undo.RecordObjects(new UnityEngine.Object[]{frame,face},"Bind Dynamic Hair");
+                        frame.hairSource=hair;
+                        frame.hairRenderers=renderers.FindAll(r => System.Array.IndexOf(r.sharedMaterials,hair)>=0).ToArray();
+                        frame.hairShader=shader;
+                        face.SetFloat("_FringeEnabled",1);
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(frame);
+                        EditorUtility.SetDirty(frame);
+                        EditorUtility.SetDirty(face);
+                        frame.Refresh();
+                        SceneView.RepaintAll();
+                    }
+                }
+            }
+            else using (new EditorGUI.DisabledScope(!hair))
             {
                 if (GUILayout.Button("Bake and Assign Bangs Mask"))
                 {
@@ -84,18 +118,18 @@ namespace VRL.Stylized
                 }
             }
             EditorGUI.BeginChangeCheck();
-            map = (Texture2D)EditorGUILayout.ObjectField("Bangs mask",map,typeof(Texture2D),false);
+            if (!live) map = (Texture2D)EditorGUILayout.ObjectField("Bangs mask",map,typeof(Texture2D),false);
             bool enabled = EditorGUILayout.Toggle("Enable Bangs Shadow",map != old ? map != null : face.GetFloat("_FringeEnabled") > 0.5f);
             var tint = EditorGUILayout.ColorField("Shadow Tint",face.GetColor("_FringeTint"));
             float strength = EditorGUILayout.Slider("Shadow Strength",face.GetFloat("_FringeStrength"),0,1);
             float travel = EditorGUILayout.Slider("Light Travel",face.GetFloat("_FringeDistance"),0,0.25f);
             float drop = EditorGUILayout.Slider("Vertical Drop",face.GetFloat("_FringeDrop"),-0.1f,0.2f);
             float blur = EditorGUILayout.Slider("Edge Softness",face.GetFloat("_FringeSoftness"),0,4);
-            EditorGUILayout.HelpBox("Increase Vertical Drop to reveal the shadow below the bangs. Light Travel controls movement. Softness needs mipmaps. The baked shape follows the head, not individual animated strands.",MessageType.None);
+            EditorGUILayout.HelpBox("Increase Vertical Drop to reveal the shadow below the bangs. Light Travel controls movement. Softness needs mipmaps. Dynamic follows mesh animation. Bind again after changing the source meshes.",MessageType.None);
             if (!EditorGUI.EndChangeCheck() && map == old) return;
             Undo.RecordObject(face,"Edit bangs shadow");
             face.SetTexture("_FringeMap",map);
-            face.SetFloat("_FringeEnabled",enabled && map ? 1 : 0);
+            face.SetFloat("_FringeEnabled",enabled && (live || map) ? 1 : 0);
             face.SetColor("_FringeTint",tint);
             face.SetFloat("_FringeStrength",strength);
             face.SetFloat("_FringeDistance",travel);

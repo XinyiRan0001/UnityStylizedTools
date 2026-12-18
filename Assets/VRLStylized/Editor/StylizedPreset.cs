@@ -8,6 +8,9 @@ namespace VRL.Stylized
     {
         public int version = 1;
         public int style;
+        public bool skinEnabled;
+        public Color skinTint = new Color(1,0.38f,0.25f);
+        public float skinWrap = 0.18f, skinWidth = 0.45f, transmission = 0.4f;
         public bool clothEnabled;
         public Color clothTint = new Color(1,0.95f,0.9f,1);
         public float clothSheen = 0.35f, clothGloss = 0.1f, clothRoughness = 0.75f, clothStretch = 0.1f, clothAngle;
@@ -40,6 +43,11 @@ namespace VRL.Stylized
         public float threshold, softness, ambient, highlight, tightness;
         public void Capture(Material material)
         {
+            skinEnabled = material.GetFloat("_SkinEnabled") > 0.5f;
+            skinTint = material.GetColor("_SkinWarmth");
+            skinWrap = material.GetFloat("_SkinScatter");
+            skinWidth = material.GetFloat("_SkinWidth");
+            transmission = material.GetFloat("_SkinTransmission");
             clothEnabled = material.GetFloat("_ClothEnabled") > 0.5f;
             clothTint = material.GetColor("_ClothTint");
             clothSheen = material.GetFloat("_ClothSheen");
@@ -104,6 +112,11 @@ namespace VRL.Stylized
         {
             if (version != 1) throw new System.InvalidOperationException("Unsupported preset version");
             // A bulk style change must not turn skin and clothing into hair.
+            material.SetFloat("_SkinEnabled",skinEnabled ? 1 : 0);
+            material.SetColor("_SkinWarmth",skinTint);
+            material.SetFloat("_SkinScatter",skinWrap);
+            material.SetFloat("_SkinWidth",skinWidth);
+            material.SetFloat("_SkinTransmission",transmission);
             material.SetFloat("_ClothEnabled",clothEnabled ? 1 : 0);
             material.SetColor("_ClothTint",clothTint);
             material.SetFloat("_ClothSheen",clothSheen);

@@ -32,6 +32,7 @@ namespace VRL.Stylized
         [Range(0,1)] public float screenRimSoftness = 0.6f;
         [Range(0.001f,0.15f)] public float rimDepthThreshold = 0.015f;
         public bool silhouetteOnly = true;
+        public bool hairTransparency;
         public bool contactShadows;
         public bool protectFace = true;
         [Range(0,1)] public float contactStrength = 0.42f;
@@ -68,6 +69,9 @@ namespace VRL.Stylized
         }
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData renderingData)
         {
+#if UNITY_EDITOR
+            if (Shader.GetGlobalFloat("_VRLDebugView") > 0) return;
+#endif
             if (material != null && renderingData.cameraData.cameraType != CameraType.Preview)
             {
                 pass.requiresIntermediateTexture = (stylizedBloom && !emissionOnly && bloomIntensity > 0)
@@ -174,6 +178,21 @@ namespace VRL.Stylized
                     DrawLayer(true);
                 }
 
+                if (settings.hairTransparency && (!inner || settings.debugView == EdgeView.Final))
+                {
+                    var cover = DrawMask("VRL visible bangs","VRLBangsCover");
+                    using var builder = graph.AddRasterRenderPass<MaskData>("VRL brow reveal",out var data);
+                    var drawing = RenderingUtils.CreateDrawingSettings(new ShaderTagId("VRLBrowReveal"),
+                        rendering,camera,lights,camera.defaultOpaqueSortFlags);
+                    data.renderers = graph.CreateRendererList(new RendererListParams(rendering.cullResults,drawing,
+                        new FilteringSettings(RenderQueueRange.opaque)));
+                    builder.UseRendererList(data.renderers);
+                    builder.UseTexture(cover,AccessFlags.Read);
+                    builder.SetRenderAttachment(resources.activeColorTexture,0,AccessFlags.ReadWrite);
+                    builder.SetRenderAttachmentDepth(resources.activeDepthTexture,AccessFlags.Read);
+                    builder.SetRenderFunc((MaskData d,RasterGraphContext ctx) => ctx.cmd.DrawRendererList(d.renderers));
+                }
+
                 if (settings.stylizedBloom && settings.bloomIntensity > 0 && (!inner || settings.debugView == EdgeView.Final))
                 {
                     material.SetVector("_VRLBloom",new Vector4(settings.bloomThreshold,settings.bloomIntensity,
@@ -233,6 +252,7 @@ namespace VRL.Stylized
                         data.renderers = graph.CreateRendererList(new RendererListParams(rendering.cullResults,drawing,filtering));
                         builder.UseRendererList(data.renderers);
                         builder.SetRenderAttachment(mask,0,AccessFlags.Write);
+                        if (tag == "VRLBangsCover") builder.SetGlobalTextureAfterPass(mask,Shader.PropertyToID("_VRLBangsCover"));
                         if (forGrade) builder.SetGlobalTextureAfterPass(mask,Shader.PropertyToID("_VRLGradeMask"));
                         builder.SetRenderAttachmentDepth(resources.activeDepthTexture,AccessFlags.Read);
                         builder.SetRenderFunc((MaskData d,RasterGraphContext ctx) => ctx.cmd.DrawRendererList(d.renderers));

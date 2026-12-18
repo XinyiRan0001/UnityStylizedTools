@@ -56,8 +56,7 @@ namespace VRL.Stylized
         static Texture2D GetSample(Sample sample)
         {
             const string folder = "Assets/VRLStylized/Generated";
-            if (!AssetDatabase.IsValidFolder(folder))
-                AssetDatabase.CreateFolder("Assets/VRLStylized", "Generated");
+            StylizedModelWindow.EnsureGeneratedFolder();
             string path = folder + "/MatCap" + sample + ".asset";
             var existing = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             if (existing) return existing;
