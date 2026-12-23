@@ -157,8 +157,8 @@ namespace VRL.Stylized
                     if (GUILayout.Button("Toon")) SwitchStyle(0);
                     if (GUILayout.Button("Cool / Warm")) SwitchStyle(1);
                     EditorGUILayout.EndHorizontal();
-                    if (GUILayout.Button("Open Before / After")) SplitComparisonWindow.Open(Renderers());
-                    EditorGUILayout.HelpBox("Drag across the preview to compare original and edited Toon materials. Reopen to change the target.", MessageType.None);
+                    if (GUILayout.Button("Open Before / After")) SplitComparisonWindow.Open(Renderers(),targetModel ? targetModel : Selection.activeGameObject);
+                    EditorGUILayout.HelpBox("Use Freeze Pose and Shadow Comparison to inspect bangs over Face SDF. Reopen to change the target.", MessageType.None);
                     if (GUILayout.Button("Restore originals and end comparison")) Restore();
                 }
                 if (Section(ref extras,"Additional Tools") && GUILayout.Button("Create Toon demo (sphere + light)")) CreateDemo();
@@ -301,7 +301,7 @@ namespace VRL.Stylized
 
         [SerializeField] Light lightingKey;
 
-        static Light FindKey()
+        internal static Light FindKey()
         {
             if (RenderSettings.sun && RenderSettings.sun.isActiveAndEnabled && RenderSettings.sun.type == LightType.Directional)
                 return RenderSettings.sun;

@@ -53,7 +53,7 @@ namespace VRL.Stylized
         {
             if (!Live || (camera.cameraType!=CameraType.Game && camera.cameraType!=CameraType.SceneView)) return;
             Refresh();
-            if (boundSlot<0 || !target.enabled || (camera.cullingMask & (1<<gameObject.layer))==0) return;
+            if (boundSlot<0 || !target.enabled || target.forceRenderingOff || (camera.cullingMask & (1<<gameObject.layer))==0) return;
             var cmd = CommandBufferPool.Get("VRL Dynamic Hair Shadow");
             try
             {

@@ -282,13 +282,35 @@ Direction blends toward a local vector. Ellipsoid derives a smooth normal field 
 
 ## Live Before / After
 
-Select a converted character root in the Hierarchy, pin it with **Use selected model**, then choose **Setup > Open Before / After**. Dock the comparison beside Scene view. The window keeps that renderer selection while you work. Reopen it from Character to compare a different model.
+Select a converted character root in the Hierarchy, pin it with **Use selected model**, then choose **Setup > Open Before / After**. Dock the comparison beside Scene view. The window keeps that renderer selection while you work. Reopen it from Setup to compare a different model.
 
-**Scene** follows the last Scene camera. Frame the character with F in Scene view and orbit there. **Camera** matches a scene camera's pose and framing. Choose the source camera in the window. Both sides use the same view and pose. The preview uses the backed-up original assignments and the stored stylized materials. Other scene objects, lights and shared camera effects remain in both views.
+**Scene** follows the last Scene camera. Frame the character with F in Scene view and orbit there. **Game** matches the selected game camera pose and framing. Choose the source camera in the window. Both sides use the same view and pose. The preview uses the backed-up original assignments and the stored stylized materials. Other scene objects, lights and shared camera effects remain in both views.
 
-Drag anywhere in the image or use the slider. **Swap** exchanges the sides, **Vertical / Horizontal** changes the divider direction and **Center** returns to 50%. **Pause** freezes both images while leaving the divider active. Toggle **Labels** to remove the captions.
+**Post Processing > Match Source** follows the Scene view Effects switch or the selected Game camera. The status shows the preview post-processing switch and color buffer format. HDR uses half-float buffers on supported hardware. **On** and **Off** override URP post-processing in the preview only. VRL renderer features remain independent. For a color check, use **Reset Light**, enable Scene Lighting, return debug views to Final and compare matching camera angles. Scene and Game can use different effects. Camera stacks, temporal anti-aliasing history and HDR display output are excluded.
+
+Drag anywhere in the image or use the slider. **Swap** exchanges the sides, **Vertical / Horizontal** changes the divider direction and **Center** returns to 50%. **Pause View** freezes both images while leaving the divider active. Toggle **Labels** to remove the captions.
 
 This is an Editor preview for Edit and Play modes. It renders twice per refresh, capped at 24 updates per second. Pause or close the window when profiling. A hidden camera renders the two material sets in sequence and restores the previous assignments immediately. Custom camera scripts, overlays and Scene view gizmos are excluded. Mesh renderers without compatible conversion backups remain unchanged. **Restore originals and end comparison** removes the backup records, so close the comparison window instead to retain them.
+
+### Animation Preview Controller
+
+Open **Setup > Open Before / After** in Edit Mode. Expand **Animation Preview Controller**. If the preview is cramped, enlarge the window or collapse the controller while playback continues.
+
+1. Check **Animation Root**. Use the object with the Animator, or the parent that matches the relative paths in a generic clip. Include the face, skeleton and fringe in the selected character.
+2. Pick an embedded or controller clip from **Clips**, or drag an AnimationClip from Project to **Animation Clip**. Expand an imported model in Project to find its clips. Use **Refresh** after reimporting.
+3. Use **Play Clip**, **Pause Clip**, **Loop** and **Speed** (0.1 to 2 times). Drag the timeline to scrub and pause, or use **Prev Frame** and **Next Frame** at the clip sample rate. The split image still refreshes at up to 24 Hz.
+4. Select **Shadow Comparison**. Click **Freeze Pose** to lock the time and continue rotating the preview light. Unlock to resume the prior playback state. **Pause View** holds the entire preview, including the light.
+5. **Stop & Return to Scene Pose** removes the preview copy. Changing clips, reopening the comparison, closing the window or switching play modes also releases it.
+
+The controller samples a single clip on a hidden copy. Generic clips require matching bone paths and blend shape names. Humanoid clips need a compatible Humanoid avatar and exposed bones. This preview does not run the character's Animator state machine, scripts, constraints or cloth simulation. In Play Mode, use the normal **Freeze Pose** control to capture the running game.
+
+### Freeze Pose and Shadow Comparison
+
+1. Choose the complete character root, including the hair. In **Character > Face shading**, calibrate the head and enable Face SDF. Enable **Bangs Shadow** and bind dynamic hair or assign a baked mask. Set the material preview and renderer debug view to Final.
+2. Open **Setup > Open Before / After**. Frame the face in Scene view or select a stationary source camera. Click **Freeze Pose** during animation to capture the visible meshes. This includes the current skinned geometry and blend shapes. Scene animation continues. Camera motion, shader animation, cloth simulation and unrelated scene objects can still change the image.
+3. Select **Shadow Comparison**. Both halves use Toon materials. **Face SDF** suppresses the VRL fringe contribution. **SDF + Bangs** uses the configured shadow. Ordinary scene shadows and other shading remain on both sides. Place the divider over the nose and use **Swap** to inspect the same region.
+4. Adjust **Light Yaw** and **Light Elevation** or enable **Auto Light Rotation**. Speed is in degrees per second. Negative values reverse the sweep. The preview uses the scene Sun or the strongest active directional light. **Reset Light** stops the sweep and follows the scene again. Adjustments are temporary during each render.
+5. **Pause View** holds the rendered images. Use **Resume** to relight. Toggle **Freeze Pose** off to follow live animation. Reopen the preview after changing bindings, mesh assignments or hairstyle. Closing the window or switching play mode clears the pose.
 
 ## UV Region Picker
 

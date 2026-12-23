@@ -43,7 +43,7 @@ namespace VRL.Stylized
                 shortcuts.Add(new Shortcut{page=tab,title=label,keywords=words,open=open});
             Add(Tab.Setup,"Model Compatibility Checker","UV mesh normals missing bones scan",()=>checkerOpen=true);
             Add(Tab.Setup,"Apply Toon","convert model import original",()=>checkerOpen=false);
-            Add(Tab.Setup,"Before / After","compare split restore",()=>checkerOpen=false);
+            Add(Tab.Setup,"Before / After","compare split restore freeze pose shadow comparison light rotation animation preview controller timeline clip",()=>checkerOpen=false);
             Add(Tab.Setup,"Create Toon demo","sphere sample",()=>{checkerOpen=false;extras=true;});
             Add(Tab.Material,"Base Shading","color texture toon cool warm",()=>basic=true);
             Add(Tab.Material,"Shadow Mask","paint",()=>paintPanel=true);

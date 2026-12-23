@@ -11,11 +11,11 @@ An artist-facing toolkit for shading stylized characters in Unity URP. Convert a
 
 The toolkit targets **Unity 6000.3** with **URP 17.3** and Render Graph. Use one installation per project. Existing Assets installations can stay in place. Keep the original .meta files and any generated materials when upgrading.
 
-1. Open **Window → Package Manager**. Choose **Install package from tarball** and select [com.vrl.stylized-0.1.0.tgz](dist/com.vrl.stylized-0.1.0.tgz), or **Install package from disk** and select [package.json](Assets/VRLStylized/package.json) in a separate checkout. The package declares its URP and Collections dependencies.
+1. Open **Window → Package Manager**. Choose **Install package from tarball** and select [com.vrl.stylized-0.1.1.tgz](dist/com.vrl.stylized-0.1.1.tgz), or **Install package from disk** and select [package.json](Assets/VRLStylized/package.json) in a separate checkout. The package declares its URP and Collections dependencies.
 2. Wait for Unity to finish compiling, then open **Tools → VRL → Stylized Model**.
 3. Select a character root in the Hierarchy and click **Use selected model**. In **Setup**, click **Apply Toon to selected models**.
 4. Choose a garment under **Material to edit**. Open **Material → Cloth Shading**, enable it and try **Silk**. Rotate the directional light to see the highlight move across folds.
-5. Choose **Setup → Open Before / After** and drag the divider across the model. Use **Pause** to compare a single animation pose. See [Live Before / After](docs/usage.md#live-before--after) for camera and display controls.
+5. Choose **Setup → Open Before / After** and drag the divider across the model. Choose a clip in [Animation Preview Controller](docs/usage.md#animation-preview-controller), scrub to a frame and use **Freeze Pose** to hold it while sweeping the light. Select **Shadow Comparison** to isolate the fringe over Face SDF. **Pause View** holds both images. See [Live Before / After](docs/usage.md#live-before--after) for camera and display controls.
 6. In **Setup**, switch between **Original**, **Toon** and **Cool / Warm** to compare the same model. Save the scene to keep the assignments and backup records.
 
 **Package sample** — Import **Toon Material Studio** under Samples in Package Manager. Open MaterialStudio.unity and select the studio root to explore three materials.

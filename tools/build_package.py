@@ -12,7 +12,7 @@ SOURCE = ROOT / "Assets" / "VRLStylized"
 
 def build():
     manifest = json.loads((SOURCE / "package.json").read_text(encoding="utf8"))
-    files = {"package.json", "README.md", "README.md.meta", "Documentation~/index.md"}
+    files = {"package.json", "package.json.meta", "README.md", "README.md.meta", "Documentation~/index.md"}
     for folder in ("Editor", "Runtime", "Shaders"):
         files.add(folder + ".meta")
         for path in (SOURCE / folder).rglob("*"):
