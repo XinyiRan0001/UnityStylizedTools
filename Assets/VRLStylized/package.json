@@ -1,6 +1,6 @@
 {
   "name": "com.vrl.stylized",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "displayName": "VRL Stylized Character Tools",
   "unity": "6000.3",
   "description": "Character shading, lighting, material presets and performance tools for Unity URP. Open Tools > VRL > Stylized Model.",

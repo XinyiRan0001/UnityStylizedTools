@@ -8,6 +8,8 @@ namespace VRL.Stylized
     {
         public int version = 1;
         public int style;
+        public bool hasShadowBlending;
+        public float fringeBlend, fringeProtection;
         public bool skinEnabled;
         public Color skinTint = new Color(1,0.38f,0.25f);
         public float skinWrap = 0.18f, skinWidth = 0.45f, transmission = 0.4f;
@@ -43,6 +45,12 @@ namespace VRL.Stylized
         public float threshold, softness, ambient, highlight, tightness;
         public void Capture(Material material)
         {
+            hasShadowBlending = material.HasProperty("_FringeBlend");
+            if (hasShadowBlending)
+            {
+                fringeBlend = material.GetFloat("_FringeBlend");
+                fringeProtection = material.GetFloat("_FringeProtection");
+            }
             skinEnabled = material.GetFloat("_SkinEnabled") > 0.5f;
             skinTint = material.GetColor("_SkinWarmth");
             skinWrap = material.GetFloat("_SkinScatter");
@@ -111,6 +119,11 @@ namespace VRL.Stylized
         public void ApplyTo(Material material)
         {
             if (version != 1) throw new System.InvalidOperationException("Unsupported preset version");
+            if (hasShadowBlending && material.HasProperty("_FringeBlend"))
+            {
+                material.SetFloat("_FringeBlend",fringeBlend);
+                material.SetFloat("_FringeProtection",fringeProtection);
+            }
             // A bulk style change must not turn skin and clothing into hair.
             material.SetFloat("_SkinEnabled",skinEnabled ? 1 : 0);
             material.SetColor("_SkinWarmth",skinTint);

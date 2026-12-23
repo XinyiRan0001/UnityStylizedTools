@@ -60,6 +60,8 @@ Shader "VRL/Stylized Toon"
         _FaceVertical("Vertical Light Influence", Range(0,1)) = 1
         [ToggleUI] _FringeEnabled("Enable Bangs Shadow", Float) = 0
         [NoScaleOffset] _FringeMap("Bangs Mask", 2D) = "black" {}
+        [Enum(Multiply,0,Min,1,UnifiedShadow,2,ArtisticBlend,3)] _FringeBlend("Shadow Blending", Float) = 0
+        _FringeProtection("Overlap Protection", Range(0,1)) = 0.75
         _FringeTint("Bangs Shadow Tint", Color) = (0.72,0.53,0.68,1)
         _FringeStrength("Bangs Shadow Strength", Range(0,1)) = 0.55
         _FringeDistance("Light Travel", Range(0,0.25)) = 0.095
@@ -205,6 +207,7 @@ Shader "VRL/Stylized Toon"
         float _FaceMatchShadow, _FaceRampPoint;
         float _FaceVertical;
         float4 _FringeTint;
+        float _FringeBlend, _FringeProtection;
         float _FringeEnabled, _FringeStrength, _FringeDistance, _FringeSoftness, _FringeDrop;
         float _FaceClean;
         float4 _MatCapTint;
@@ -571,6 +574,13 @@ Shader "VRL/Stylized Toon"
                 Light main = GetMainLight(shadowCoord);
                 float4 face = FaceBand(i.positionWS,i.uv,main.direction);
                 if (debugMode == 4) return float4((face.x*face.y).xxx,1);
+                // Preserve the calibrated mask before shared body shading expands face.y.
+                float faceCoverage = face.y;
+                float faceArea = saturate(faceCoverage * _FaceStrength);
+                float sdfDark = (1 - PaintBand(face.x,paint)) * faceArea;
+                float fringeWeight = FringeShadow(i.positionWS,main.direction) * _FringeStrength * saturate(main.distanceAttenuation);
+                if (debugMode == 9) return float4(fringeWeight.xxx,1);
+                if (debugMode == 11) return float4(sdfDark, fringeWeight, 0, 1);
                 float cleanMask = face.y * _FaceClean;
                 // Lift received key shadows only. Keep the true light for separate highlights.
                 Light diffuseKey = main;
@@ -596,9 +606,19 @@ Shader "VRL/Stylized Toon"
                 }
                 face.x = PaintBand(face.x,paint);
                 layeredFace.x = PaintBand(layeredFace.x,paint);
+                // A union of shadow masks is the minimum of their light bands.
+                // Apply the face palette and ramp once. Keep the original tint outside the face.
+                float unified = (_FringeBlend > 1.5 && _FringeBlend < 2.5) ? faceArea : 0;
+                if (unified > 0 && fringeWeight > 0)
+                {
+                    float fringeLight = 1 - fringeWeight;
+                    face.x = lerp(face.x,min(face.x,fringeLight),matchBody ? faceCoverage : 1);
+                    layeredFace.x = min(layeredFace.x,fringeLight);
+                }
                 float3 faceDark = _Style > 0.5 ? _CoolColor.rgb : _ShadowTint.rgb * _CelStrength;
                 float3 faceBright = _Style > 0.5 ? _WarmColor.rgb : float3(1,1,1);
-                float3 facePalette = lerp(lerp(_FaceTint.rgb, faceDark, _FaceMatchShadow),
+                float3 shadowSwatch = lerp(_FaceTint.rgb, faceDark, _FaceMatchShadow);
+                float3 facePalette = lerp(shadowSwatch,
                                           faceBright, face.x * (_Style > 0.5 ? 1 : attenuation));
                 // The SDF locates the boundary; the same ramp as the body supplies
                 // both sides, including any warm intermediate stops.
@@ -682,6 +702,7 @@ Shader "VRL/Stylized Toon"
                     float field = lerp(bandField, rampField, _Style < 0.5 ? _RampStrength : 0);
                     float bodySlope = length(float2(ddx(field), ddy(field)));
                     float edgeWeight = lerp(ShadowLine(field, bodySlope), ShadowLine(face.z, face.w) * _FaceStrength, face.y);
+                    edgeWeight *= 1 - unified * fringeWeight;
                     color = lerp(color, _TerminatorColor.rgb, edgeWeight * (1-abs(paint)) * _TerminatorOpacity * saturate(_TerminatorWidth));
                 }
                 float3 highlight = 0;
@@ -719,10 +740,16 @@ Shader "VRL/Stylized Toon"
                 }
                 if (debugMode == 6) return float4(rimLight*(1-cleanMask)+rigRim,1);
                 color += rigRim;
-                float fringe = FringeShadow(i.positionWS,main.direction);
-                float fringeWeight = fringe * _FringeStrength * saturate(main.distanceAttenuation);
-                if (debugMode == 9) return float4(fringeWeight.xxx,1);
-                color *= lerp(float3(1,1,1), _FringeTint.rgb, fringeWeight);
+                float3 fringeFactor = lerp(float3(1,1,1), _FringeTint.rgb, fringeWeight * (1-unified));
+                if (_FringeBlend > 0.5 && unified == 0 && sdfDark > 0 && fringeWeight > 0)
+                {
+                    // The face is already shaded. Apply only the extra attenuation
+                    // required to reach the darker of the two per-channel factors.
+                    float3 faceFactor = lerp(float3(1,1,1), saturate(shadowSwatch / max(faceBright,0.0001)), sdfDark);
+                    float3 darkest = min(1.0, fringeFactor / max(faceFactor,0.0001));
+                    fringeFactor = lerp(fringeFactor, darkest, _FringeBlend > 2.5 ? _FringeProtection : 1);
+                }
+                color *= fringeFactor;
                 if (socket > 0) color = lerp(color, SocketLighting(frac(i.uv), main.direction), socket);
                 UNITY_BRANCH if (_ArtPreview > 0.5)
                 {

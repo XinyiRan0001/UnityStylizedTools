@@ -187,8 +187,13 @@ namespace VRL.Stylized
                     target.SetTexture("_ClothMask",Texture2D.blackTexture);
                     converted.SetFloat("_SpecSize",0.42f);
                     target.SetTexture("_SpecMask",Texture2D.blackTexture);
+                    if (converted.GetFloat("_FringeBlend") != 0) throw new Exception("Expected Multiply by default");
+                    converted.SetFloat("_FringeBlend",3);
+                    converted.SetFloat("_FringeProtection",0.625f);
                     preset.Capture(converted);
                     preset.ApplyTo(target);
+                    if (target.GetFloat("_FringeBlend")!=3 || target.GetFloat("_FringeProtection")!=0.625f)
+                        throw new Exception("Shadow blending preset mismatch");
                     if (target.GetTexture("_PaintMap") != Texture2D.blackTexture ||
                         target.GetTexture("_EditMask") != Texture2D.grayTexture)
                         throw new Exception("Material-local masks overwritten by preset");

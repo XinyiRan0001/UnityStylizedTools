@@ -60,7 +60,7 @@ namespace VRL.Stylized
             Add(Tab.Material,"Outline","width silhouette",()=>outlinePanel=true);
             Add(Tab.Character,"Eye Socket Lighting","UV region picker pupil",()=>{eyes=true;faceSdf.Open(false,false);});
             Add(Tab.Character,"Face shading","SDF calibration head anchors",()=>{eyes=false;faceSdf.Open(true,false);});
-            Add(Tab.Character,"Bangs Shadow","dynamic hair shadow bake",()=>{eyes=false;faceSdf.Open(true,true);});
+            Add(Tab.Character,"Bangs Shadow","dynamic hair shadow bake shadow blending unified artistic blend overlap protection",()=>{eyes=false;faceSdf.Open(true,true);});
             Add(Tab.Character,"Animation-driven outlines","deformation",()=>{eyes=false;faceSdf.Open(false,false);});
             Add(Tab.Lighting,"Lighting Controller","directional sun key fill rim studio");
             Add(Tab.Rendering,"Rendering Debug View","normal UV checker shadow emission final",()=>effect=0);

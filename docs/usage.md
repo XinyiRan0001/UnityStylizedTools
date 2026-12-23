@@ -120,6 +120,7 @@ Open **Tools > VRL > Stylized Model > Rendering** and choose **View** at the top
 | Rim Light | Material and lighting controller rim, excluding the screen space pass |
 | UV Checker | Adjust Tiles to inspect base UV stretching and seams |
 | Emission | Surface radiance before bloom |
+| Shadow Overlap | Red shows facial shadow and green shows fringe. Yellow marks overlap. |
 | Hair Shadow | Bangs shadow weight before socket compositing. White indicates stronger shadow |
 | Shadow Mask | Effective paint adjustment. Gray is neutral, black darkens and white lightens |
 
@@ -188,6 +189,19 @@ Move the fringe or play a bone animation in Game view. Rotate the main direction
 Select the whole character, choose the face material and open Face shading. Calibrate using eye anchors or socket UVs. Expand Bangs Shadow and choose the hair material on skinned or readable static meshes. Select the entire character root to include sibling meshes. Check Source meshes for hair geometry. If the mask shows eyelashes, choose the hair material and bake again. Bake and Assign Bangs Mask saves a new 512 x 512 linear mask. Baking uses the current pose and the geometry in front of the eye plane. It does not sample alpha cutouts. A custom linear mask can be assigned instead (white casts shadow). Use mipmaps for adjustable edge softness.
 
 Rotate the main directional light to move the projection. Adjust Light Travel for the displacement and Vertical Drop to reveal the tips below the bangs. The effect fades for backlighting and is applied before socket lighting. The material retains its own mask when applying presets. Head movement follows FaceFrame. Use Dynamic to follow animated strands. Switch back to Baked to reuse the saved mask.
+
+### Shadow Blending
+
+Choose the face material and open **Character > Face shading > Bangs Shadow > Shadow Blending**. Enable Face SDF and use a calibrated head with either a baked mask or Dynamic Hair. Start with **Unified Shadow** for a single face palette.
+
+| Mode | Effect |
+| --- | --- |
+| Multiply | Original behavior. Tint multiplies the finished shading, darkening overlap. |
+| Min | Estimates the darker multiplier per RGB channel from the face shadow swatch and fringe tint. It reduces repeated attenuation. Custom ramps and extra lighting can change the final color. |
+| Unified Shadow | Combines the two masks before the face palette, ramp and grading. The stronger mask wins. Fallback Tint applies outside the face and as Face Strength fades. |
+| Artistic Blend | Set Overlap Protection to 0 for Multiply, 1 for Min or an intermediate value. |
+
+Use **Rendering > Rendering Debug View > Shadow Overlap** to inspect the masks, then return to Final. In **Setup > Open Before / After**, choose Shadow Comparison, freeze a pose and sweep the key light across the nose. The right side uses the selected blend. Material and character presets store the mode and protection without replacing the hairstyle binding.
 
 ## Screen Space Rim Light
 

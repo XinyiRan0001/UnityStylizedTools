@@ -120,7 +120,18 @@ namespace VRL.Stylized
             EditorGUI.BeginChangeCheck();
             if (!live) map = (Texture2D)EditorGUILayout.ObjectField("Bangs mask",map,typeof(Texture2D),false);
             bool enabled = EditorGUILayout.Toggle("Enable Bangs Shadow",map != old ? map != null : face.GetFloat("_FringeEnabled") > 0.5f);
-            var tint = EditorGUILayout.ColorField("Shadow Tint",face.GetColor("_FringeTint"));
+            int mode = EditorGUILayout.Popup("Shadow Blending",Mathf.RoundToInt(face.GetFloat("_FringeBlend")),
+                new[]{"Multiply","Min","Unified Shadow","Artistic Blend"});
+            float protection = face.GetFloat("_FringeProtection");
+            if (mode==3) protection = EditorGUILayout.Slider("Overlap Protection",protection,0,1);
+            string hint = mode==0 ? "Multiply stacks the fringe tint over the finished face."
+                : mode==1 ? "Min keeps the darker tint factor per channel, reducing double shadows."
+                : mode==2 ? "Unified Shadow combines the masks before face coloring. The face palette or ramp sets the shadow color. Tint applies outside the face."
+                : "Overlap Protection blends from Multiply (0) to Min (1). Try 0.75 for a softer overlap.";
+            bool missing = mode!=0 && (face.GetFloat("_FaceEnabled")<.5f || face.GetFloat("_FaceStrength")<=0);
+            EditorGUILayout.HelpBox(missing ? "Enable Face SDF and raise Face Strength to blend shadows." : hint,
+                missing ? MessageType.Warning : MessageType.None);
+            var tint = EditorGUILayout.ColorField(mode==2 ? "Fallback Tint" : "Shadow Tint",face.GetColor("_FringeTint"));
             float strength = EditorGUILayout.Slider("Shadow Strength",face.GetFloat("_FringeStrength"),0,1);
             float travel = EditorGUILayout.Slider("Light Travel",face.GetFloat("_FringeDistance"),0,0.25f);
             float drop = EditorGUILayout.Slider("Vertical Drop",face.GetFloat("_FringeDrop"),-0.1f,0.2f);
@@ -130,6 +141,8 @@ namespace VRL.Stylized
             Undo.RecordObject(face,"Edit bangs shadow");
             face.SetTexture("_FringeMap",map);
             face.SetFloat("_FringeEnabled",enabled && (live || map) ? 1 : 0);
+            face.SetFloat("_FringeBlend",mode);
+            face.SetFloat("_FringeProtection",protection);
             face.SetColor("_FringeTint",tint);
             face.SetFloat("_FringeStrength",strength);
             face.SetFloat("_FringeDistance",travel);

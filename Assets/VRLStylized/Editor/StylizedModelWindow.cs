@@ -47,7 +47,7 @@ namespace VRL.Stylized
         }
 
         static readonly string[] Views = { "Final", "Base Color", "World Normal", "Shadow", "Face SDF",
-            "Specular", "Rim Light", "UV Checker", "Emission", "Hair Shadow", "Shadow Mask" };
+            "Specular", "Rim Light", "UV Checker", "Emission", "Hair Shadow", "Shadow Mask", "Shadow Overlap" };
         static readonly string[] Hints = {
             "Preview all VRL Toon surfaces in Scene and Game without editing materials.",
             "Base texture multiplied by its tint, before lighting and color simplification.",
@@ -59,7 +59,8 @@ namespace VRL.Stylized
             "Check the tiled base UVs. Stretched squares indicate distortion.",
             "Surface emission before bloom. Non-emissive areas are black.",
             "White shows stronger bangs shadow before socket lighting. Check binding and light direction.",
-            "Applied paint adjustment. Gray is neutral, black darkens and white lightens."
+            "Applied paint adjustment. Gray is neutral, black darkens and white lightens.",
+            "Red shows Face SDF shadow, green shows bangs and yellow shows overlap. Brighter channels indicate stronger masks."
         };
         [NonSerialized] int debugView;
         int checkerTiles = 16;

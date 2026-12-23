@@ -11,7 +11,7 @@ An artist-facing toolkit for shading stylized characters in Unity URP. Convert a
 
 The toolkit targets **Unity 6000.3** with **URP 17.3** and Render Graph. Use one installation per project. Existing Assets installations can stay in place. Keep the original .meta files and any generated materials when upgrading.
 
-1. Open **Window → Package Manager**. Choose **Install package from tarball** and select [com.vrl.stylized-0.1.1.tgz](dist/com.vrl.stylized-0.1.1.tgz), or **Install package from disk** and select [package.json](Assets/VRLStylized/package.json) in a separate checkout. The package declares its URP and Collections dependencies.
+1. Open **Window → Package Manager**. Choose **Install package from tarball** and select [com.vrl.stylized-0.1.2.tgz](dist/com.vrl.stylized-0.1.2.tgz), or **Install package from disk** and select [package.json](Assets/VRLStylized/package.json) in a separate checkout. The package declares its URP and Collections dependencies.
 2. Wait for Unity to finish compiling, then open **Tools → VRL → Stylized Model**.
 3. Select a character root in the Hierarchy and click **Use selected model**. In **Setup**, click **Apply Toon to selected models**.
 4. Choose a garment under **Material to edit**. Open **Material → Cloth Shading**, enable it and try **Silk**. Rotate the directional light to see the highlight move across folds.
@@ -36,7 +36,7 @@ The pinned **Target model** stays active while you select a light or camera. **C
 | --- | --- |
 | **Setup** | [Compatibility checks](docs/usage.md#model-compatibility-checker), conversion, comparison and demo |
 | **Material** | Toon and Cool / Warm shading, [Custom Toon Ramp Editor](docs/usage.md#toon-light-ramps), painted shadows, shading normals, stylized highlights, cloth, hair, MatCap, emission, rim light, outline width |
-| **Character** | Eye socket lighting, Face SDF calibration, dynamic and baked hair shadows and animation-driven outlines |
+| **Character** | Eye socket lighting, Face SDF calibration, dynamic and baked hair shadows, [shadow blending](docs/usage.md#shadow-blending) and animation-driven outlines |
 | **Presets** | [Character presets](docs/usage.md#character-preset-manager), material styles and batch actions |
 | **Performance** | [Shader Performance Analyzer](docs/usage.md#shader-performance-analyzer), [Shader Feature Optimization](docs/usage.md#shader-feature-optimization) |
 | **Rendering** | [Rendering Debug View](docs/usage.md#rendering-debug-view), Inner and outer outlines, normal smoothing, screen-space rim light, contact shadows, bloom, color grading and camera depth of field |
